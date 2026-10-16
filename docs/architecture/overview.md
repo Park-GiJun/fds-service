@@ -88,7 +88,8 @@ flowchart LR
 | 시뮬레이터 | Ktor 3.x (server + client) | [ADR-0002](../adr/0002-ktor-for-simulation.md) |
 | 디스커버리/설정 | Eureka, Config Server (+ Spring Cloud Bus over Kafka로 refresh) | N100 메모리 예산 주의. [ADR-0008](../adr/0008-homeserver-infra.md) |
 | APM | Pinpoint (홈서버에 기동되어 있음, **FDS가 첫 연동**) | Ktor 구간 trace는 일부 끊길 수 있음 (§7) |
-| 테스트 | JUnit5 / Kotest, MockK, embedded-postgres, Testcontainers(Redis/Kafka), Konsist | |
+| 테스트 | Kotest(+ property) / MockK, embedded-postgres, Testcontainers(Redis/Kafka), Konsist | JUnit Platform 위에서 실행. [컨벤션 §9](../conventions/code-convention.md) |
+| 포매팅 | ktlint (`ktlint_official`, Spotless) + `.editorconfig` | [컨벤션 §1](../conventions/code-convention.md) |
 
 ## 5. 서비스 내부 구조: Hexagonal
 
@@ -103,16 +104,16 @@ services/detection-service/
         ├── application/
         │   ├── dto/{command, query, result}
         │   ├── handler/          # UseCase 구현. TransactionPort 로 트랜잭션·멱등 경계를 정한다
-        │   ├── port/in/          # UseCase 인터페이스 (EvaluateTransactionUseCase …)
-        │   └── port/out/{persistence, message, cache, client}
+        │   ├── port/inbound/     # UseCase 인터페이스 (EvaluateTransactionUseCase …)
+        │   └── port/outbound/{persistence, message, cache, client}
         ├── infrastructure/
-        │   ├── adapter/in/{web, message}
-        │   ├── adapter/out/{persistence, message, cache, client}
+        │   ├── adapter/inbound/{web, message}
+        │   ├── adapter/outbound/{persistence, message, cache, client}
         │   └── config/
         └── shared/               # 서비스 안 공통 (ErrorCode enum, GlobalExceptionHandler)
 ```
 
-세부 네이밍 규칙은 저장소 루트의 `CLAUDE.md`에 있다 (lab-server 컨벤션 승계).
+세부 네이밍과 코드 규칙은 [`docs/conventions/code-convention.md`](../conventions/code-convention.md)에 있다 (lab-server 컨벤션 승계).
 
 - `domain`을 **별도 Gradle 모듈**로 떼면 Spring 의존이 컴파일 단계에서 막힌다. 패키지 규칙(adapter→application→domain 방향)은 **Konsist 테스트**로 강제한다.
 - 공유 모듈은 둘이고, 섞지 않는다 (lab-server 규칙을 승계).

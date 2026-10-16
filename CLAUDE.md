@@ -18,6 +18,7 @@
 | `docs/design/F001-amount-anomaly-detection.md` | 금액 이상 탐지: 룰, 데이터, 이벤트 계약, 장애 시 동작 |
 | `docs/adr/` | 되돌리기 어려운 결정 (스택, 경계, 데이터 소유, 메시지 계약) |
 | `docs/plan/` | 마일스톤 체크리스트 |
+| **`docs/conventions/code-convention.md`** | **코드 컨벤션 정본**: 포매팅(ktlint), 네이밍, 레이어별 규칙, 코루틴, 예외, 로깅, 테스트(Kotest) |
 
 컨벤션과 인프라는 sibling 프로젝트 **`../lab-server`** 를 승계한다. 이 파일에 없는 코드 규칙은 lab-server `CLAUDE.md`를 따르되,
 **도메인 지식(게임 규칙, SAGA 흐름)은 가져오지 않는다.**
@@ -80,7 +81,7 @@
 
 DB 접근은 **Exposed DSL 하나**로 한다. 리포지토리 인터페이스, 엔티티 클래스, `@Transactional`은 쓰지 않는다.
 
-- **표 정의는 `object <Agg>Table : Table("표이름")`** 로 쓰고 `infrastructure/adapter/out/persistence/<aggregate>/`에 둔다.
+- **표 정의는 `object <Agg>Table : Table("표이름")`** 로 쓰고 `infrastructure/adapter/outbound/persistence/<aggregate>/`에 둔다.
   `IdTable`과 `Entity`(DAO)는 쓰지 않는다. `toModel(row)`과 `assign(statement, model)`을 같은 곳에 둔다.
 - **트랜잭션은 application 핸들러가 `TransactionPort`로 연다.** 명령은 `write { }`, 조회는 `read { }`.
   어댑터는 트랜잭션을 열지 않는다. **`@Transactional`은 붙여도 아무 효과가 없다.**
@@ -161,16 +162,16 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 ├─ application/            레이어 우선 · 평면 (도메인 폴더 없음)
 │   ├─ dto/command/<Agg>Commands.kt · dto/query/<Agg>Queries.kt · dto/result/<동사><명사>Result.kt
 │   ├─ handler/<Agg>CommandHandler.kt · <Agg>QueryHandler.kt
-│   ├─ port/in/<Agg>CommandUseCases.kt · <Agg>QueryUseCases.kt
-│   └─ port/out/{persistence, message, cache, client}/<Agg><Infra>Ports.kt
+│   ├─ port/inbound/<Agg>CommandUseCases.kt · <Agg>QueryUseCases.kt
+│   └─ port/outbound/{persistence, message, cache, client}/<Agg><Infra>Ports.kt
 └─ infrastructure/adapter/
-    ├─ in/web/<aggregate>/<Name>WebAdapter.kt + dto/<Agg>Dtos.kt
-    ├─ in/message/              Kafka 리스너
-    └─ out/{persistence/<aggregate>/(<Agg>Table · <Agg>PersistencePortAdapters), message, cache, client}
+    ├─ inbound/web/<aggregate>/<Name>WebAdapter.kt + dto/<Agg>Dtos.kt
+    ├─ inbound/message/         Kafka 리스너
+    └─ outbound/{persistence/<aggregate>/(<Agg>Table · <Agg>PersistencePortAdapters), message, cache, client}
 ```
 
 - 패키지 경로는 전부 **소문자 한 단어**다(복합어는 붙여 쓴다: `spendingprofile`). 애그리거트 디렉터리는 단수로 쓴다.
-  `in`은 Kotlin 키워드라 패키지 선언에서 백틱이 필요하다(`port.\`in\``).
+  포트와 어댑터의 방향 패키지는 **`inbound` / `outbound`** 로 쓴다. `in`은 Kotlin 키워드라 백틱이 필요해서 쓰지 않는다 (lab-server의 `in`/`out`과 다른 점).
 - **REST 진입점은 `<이름>WebAdapter`** 다. HTTP를 벗겨 커맨드로 바꾸는 일만 하고 판단은 하지 않는다. `if`가 늘기 시작하면 그 로직은 application이나 domain의 것이다.
 - **Kafka 리스너도 같다.** 메시지를 커맨드로 바꿔 UseCase를 부르는 일만 한다.
 - **인바운드 포트는 1 UseCase = 1 메서드**다: `EvaluateTransactionUseCase.evaluateTransaction(command)`.
@@ -180,7 +181,9 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 - 아웃바운드 포트의 인프라 접미사는 고정이다: DB `Persistence`, Kafka `Message`, Redis `Cache`, HTTP `Client`.
 - 응답 DTO는 도메인 모델을 그대로 직렬화하지 않는다. 매핑은 DTO companion의 `from()`, 요청 쪽은 `toCommand()` / `toQuery()`.
 - **포트, 핸들러, WebAdapter, 리스너는 전부 `suspend fun`** 이다.
-- application에는 Spring 어노테이션을 붙이지 않는다. 빈 등록은 `infrastructure/config`의 `@Bean`으로 한다.
+- application에서 Spring 어노테이션은 **핸들러의 `@Service` 하나만** 허용한다 (lab과 동일). `@Transactional`, `@Value` 등은 두지 않는다.
+- 도메인 모델은 **`<Name>Model`** 접미사를 붙인다 (`SpendingProfileModel`). 계약 페이로드는 `<Event>V<N>`.
+- 포매팅은 ktlint(`ktlint_official`)가 정한다. `./gradlew spotlessApply`. 세부 규칙은 `docs/conventions/code-convention.md`.
 
 ## Ktor 시뮬레이션 규칙 (`simulation/*`)
 
@@ -204,6 +207,9 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 - 호스트에 노출하는 포트는 gateway뿐이다. 서비스마다 `mem_limit`을 지정한다.
 
 ## 리뷰 체크리스트 (Claude가 리뷰할 때)
+
+코드 스타일·네이밍은 `docs/conventions/code-convention.md`를 근거로 지적한다. 아래는 그보다 우선하는 설계 위반 항목이다.
+
 
 1. 다른 서비스에 쓰기 HTTP 호출이 있는가 → 반려
 2. F001 정합성 불변식 1~7을 위반하는가 (특히 처리 순서, ack 시점, fire-and-forget)

@@ -91,11 +91,12 @@ lab-server 값을 출발점으로 쓰고, **최신 patch를 확인해서 고정�
 - [ ] `gradle/gradle-daemon-jvm.properties`: `toolchainVersion=25`
 - [ ] `gradle.properties`: configuration cache, parallel
 - [ ] `build-logic/` convention plugins
-  - [ ] `fds.kotlin`: toolchain 25, `-Xjsr305=strict`, JUnit Platform
+  - [ ] `fds.kotlin`: toolchain 25, `-Xjsr305=strict`, JUnit Platform, **Spotless + ktlint(`ktlint_official`)**, `check` → `spotlessCheck`
   - [ ] `fds.spring-service`: Boot + dependency-management + Spring Cloud BOM + coroutines override + Eureka/Config client
   - [ ] `fds.domain`: 순수 Kotlin. **Spring 의존을 넣으면 빌드가 실패하게** 한다
   - [ ] `fds.ktor-app`: Ktor server/client, application plugin
-  - [ ] `fds.testing`: Kotest, MockK, Konsist
+  - [ ] `fds.testing`: Kotest(+ kotest-property, kotest-extensions-spring), MockK, Konsist
+- [ ] 루트 `.editorconfig` (내용은 `docs/conventions/code-convention.md` §1)
 - [ ] 빈 모듈 생성 (디렉터리 + `build.gradle.kts`만)
   ```
   platform/{discovery-server, config-server, api-gateway}
@@ -106,8 +107,10 @@ lab-server 값을 출발점으로 쓰고, **최신 patch를 확인해서 고정�
 - [ ] Konsist 규칙 (`libs/shared` testFixtures 또는 루트 테스트 모듈)
   - `..domain..`은 `org.springframework`, `org.jetbrains.exposed`, `org.apache.kafka`를 import하지 않는다
   - `..application..`은 `..infrastructure..`를 import하지 않는다
-  - `@KafkaListener`는 `..adapter.in.message..`에만, `KafkaTemplate`은 `..adapter.out.message..`에만 쓴다
+  - `@KafkaListener`는 `..adapter.inbound.message..`에만, `KafkaTemplate`은 `..adapter.outbound.message..`에만 쓴다
   - `@Transactional` 사용 금지 (ADR-0006)
+  - `..application..`에서 허용하는 Spring 어노테이션은 핸들러의 `@Service`뿐이다
+  - `@Value` 금지, `!!` 금지, `GlobalScope` 금지 (컨벤션 §4·§5·§8)
 
 ## 3. `libs/shared` (기술 공통, 도메인 지식 금지)
 

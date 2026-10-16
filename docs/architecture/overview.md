@@ -83,7 +83,7 @@ flowchart LR
 | Web | Spring WebFlux + Kotlin Coroutines | WebAdapter → port → handler → adapter까지 전부 `suspend fun` |
 | 서비스 간 통신 | 쓰기: Kafka / 읽기: `@HttpExchange` | **OpenFeign 미사용**. [ADR-0003](../adr/0003-sync-inter-service-client.md) |
 | 영속성 | **Exposed 1.5.x DSL** (`exposed-r2dbc`) | `TransactionPort`, 수동 SQL 마이그레이션. [ADR-0006](../adr/0006-persistence-exposed-r2dbc.md) |
-| Kafka | **Reactor Kafka** (`KafkaReceiver`/`KafkaSender`) | 파티션별 `concatMap`, 처리 후 ack, 키 `userId`, String + JSON. [ADR-0007](../adr/0007-event-schema-format.md), [ADR-0009](../adr/0009-reactor-kafka.md) |
+| Kafka | `spring-kafka` (Reactor Kafka 미사용, lab-server와 동일) | 수동 ack, concurrency ≤ 파티션 수, 키 `userId`, String + JSON. [ADR-0007](../adr/0007-event-schema-format.md), [ADR-0009](../adr/0009-kafka-client.md) |
 | 캐시/상태 | Redis (Lettuce, coroutine API) | 프로필 저장소. Lua로 원자 갱신, prefix `fds:` |
 | 시뮬레이터 | Ktor 3.x (server + client) | [ADR-0002](../adr/0002-ktor-for-simulation.md) |
 | 디스커버리/설정 | Eureka, Config Server (+ Spring Cloud Bus over Kafka로 refresh) | N100 메모리 예산 주의. [ADR-0008](../adr/0008-homeserver-infra.md) |

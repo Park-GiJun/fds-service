@@ -10,6 +10,6 @@
 | [0006](0006-persistence-exposed-r2dbc.md) | 영속성: Exposed DSL(R2DBC), lab-server 패턴 승계 | Accepted |
 | [0007](0007-event-schema-format.md) | 이벤트 직렬화: String + JSON envelope | Accepted |
 | [0008](0008-homeserver-infra.md) | 홈서버 공유 인프라 사용 규칙 (포트 193xx, prefix, Pinpoint 첫 도입) | Accepted |
-| [0009](0009-reactor-kafka.md) | Kafka 클라이언트: Reactor Kafka (개발 중단 리스크 명시) | Accepted |
+| [0009](0009-kafka-client.md) | Kafka 클라이언트: spring-kafka, Reactor Kafka 미사용 (lab-server와 동일) | Accepted |
 
 템플릿: 맥락 → 결정 → 대안 → 결과(트레이드오프)

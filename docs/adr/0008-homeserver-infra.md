@@ -11,7 +11,7 @@ PostgreSQL, Redis, Kafka, Pinpoint가 홈서버(N100)에 이미 올라가 있다
 | 네트워크 | 배포 compose는 `fds-net`(내부) + `infra-net`(external) |
 | PostgreSQL | DB-per-service: `fds_detection`, `fds_alert`, `fds_fakepg`. `infra/init-databases.sql`로 database만 만들고, 표는 `infra/db/<service>/`로 만든다. DB URL 환경변수는 서비스별로 따로 둔다 (하나로 합치지 않는다) |
 | Redis | key prefix **`fds:`**. 호스트 포트는 6380, `requirepass` 사용 |
-| Kafka | 토픽은 `payment.*`, `fds.*`, `sim.*` 접두어로 다른 프로젝트와 구분한다. 컨테이너 내부는 `kafka:9092`, 호스트는 `:9094`. 클라이언트는 Reactor Kafka (ADR-0009) |
+| Kafka | 토픽은 `payment.*`, `fds.*`, `sim.*` 접두어로 다른 프로젝트와 구분한다. 컨테이너 내부는 `kafka:9092`, 호스트는 `:9094`. 클라이언트는 `spring-kafka`, Reactor Kafka 미사용 (ADR-0009) |
 | 포트 대역 | **`193xx`** (ticket 180xx, rally 188xx, trading 189xx, wms 191xx, lab 192xx와 겹치지 않게) |
 | 시크릿 | `deploy/.env`(미추적) + `.env.example`. fallback 기본값을 두지 않는다. 값이 없으면 부팅 실패가 정상이다 |
 | Pinpoint | FDS가 홈서버 Pinpoint에 agent를 **처음 붙이는** 프로젝트다. 이미지에 agent를 넣고 `-javaagent` + `applicationName`/`agentId`를 환경변수로 준다. collector 주소와 버전은 M0에서 확인한다 (JDK 25 호환 → ADR-0001) |

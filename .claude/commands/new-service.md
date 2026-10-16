@@ -142,8 +142,8 @@ include("services:<name>-service:domain", "services:<name>-service:app")   // <�
 1. **`libs/contracts` 에 계약을 먼저 정의한다.** 토픽 상수(`{도메인}.{이벤트}.v{N}`)와 페이로드를 추가한다.
    계약 없이 리스너부터 만들면 "누가 발행하는지 모르는 토픽"이 생긴다.
 2. 파티션 키를 정한다. 사용자 단위 순서가 필요하면 `userId`.
-3. 클라이언트는 Reactor Kafka 이다(ADR-0009). 리스너 adapter 는 detection-service 의 receiver 구성(파티션별 `concatMap`,
-   처리 후 `acknowledge()`, 장애 시 pause)을 그대로 복사한다. 그냥 `flatMap` 으로 바꾸지 않는다.
+3. 클라이언트는 `spring-kafka` 다(ADR-0009, Reactor Kafka 미사용). 리스너 adapter 는 detection-service 의 구성
+   (수동 ack, concurrency ≤ 파티션 수, `DefaultErrorHandler` + DLT)을 그대로 복사한다.
 4. `docs/architecture/overview.md` 의 컨텍스트 다이어그램과 서비스 표를 갱신한다.
 
 ### 11. 마무리 안내 (사용자에게 출력)

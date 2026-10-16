@@ -18,3 +18,5 @@ sibling 프로젝트 `lab-server`는 Boot 4.0.0 / Kotlin 2.3.0 / JDK 25 / Spring
 
 ## 리스크 (M0 확인)
 - **Pinpoint agent가 JDK 25를 지원하는가.** 홈서버 Pinpoint 버전을 확인하고, 미지원이면 (a) JDK 21로 내리거나 (b) Pinpoint를 포기하고 Micrometer Tracing으로 간다. 결정은 이 ADR을 개정해 남긴다.
+  - **2026-10-16 Phase 0 결과: JDK 25를 유지한다 (잠정).** Pinpoint 3.1.1 agent를 `eclipse-temurin:25`에 붙였을 때 `JAVA_25`로 인식했고, 초기화와 AgentInfo 전송 시도까지 정상이었다.
+    공식 지원 표로 확인한 것은 아니다. 실제 WebFlux/coroutine 요청이 계측되는지는 스파이크 S1에서 확정한다. S1에서 실패하면 위 (a)/(b)로 돌아간다.

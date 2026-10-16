@@ -52,6 +52,19 @@ flowchart LR
 
 > 0-1에서 JDK 25를 지원하지 않는 것이 확인되면, **골격을 만들기 전에** ADR-0001(JDK 21 vs Pinpoint 포기)부터 정한다. toolchain을 나중에 바꾸면 비용이 커진다.
 
+### §0 결과 (2026-10-16, 읽기 전용 점검) — 상세는 ADR-0008 "실측 환경"
+
+| # | 결과 | 후속 |
+|---|---|---|
+| 0-1 | Pinpoint 3.1.1. JDK 25 컨테이너에 agent를 붙였을 때 기동과 AgentInfo 전송 시도까지 정상 | ✅ JDK 25 유지 (ADR-0001), 실제 계측은 S1에서 확정 |
+| 0-2 | 브로커 1대(RF 1), **자동 토픽 생성 켜짐 + 기본 파티션 1** | ⚠ 토픽 생성 스크립트를 앱보다 먼저 실행하고, 앱 기동 시 파티션 수 검증 (§3, §7) |
+| 0-3 | `postgres` 롤 없음, superuser는 1개(`DB_ADMIN_USER`). **`fds_transaction`, `fds_alert`가 이미 있음** (이전 프로젝트, 0건) | ❓ 결정 필요: 삭제 후 재생성(권장) |
+| 0-4 | `fds:*` 충돌 없음. Pinpoint 전용 Redis(6381)는 사용 금지 | ✅ |
+| 0-5 | 가용 약 17GB, FDS 예산 최대 약 8GB | ✅ `mem_limit` 초안 합계 약 4.3GB (ADR-0008) |
+| 0-6 | 193xx 전부 비어 있음 | ✅ |
+
+후속 결정 (확정): ① 기존 `fds_transaction`·`fds_alert` 삭제 후 새로 생성 ② Pinpoint는 Docker 네트워크로 `pinpoint-collector`에 연결 ③ 앱 전용 롤 `fds_app` 신규 생성. ADR-0008 "Phase 0 후속 결정" 참고.
+
 ## 1. 버전 확정 → `gradle/libs.versions.toml`
 
 lab-server 값을 출발점으로 쓰고, **최신 patch를 확인해서 고정한다.** 확정 값은 이 표에 적는다.
@@ -111,6 +124,8 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
   - [ ] `ConcurrentKafkaListenerContainerFactory`: `AckMode.MANUAL`, concurrency는 설정값
   - [ ] `DefaultErrorHandler` (지수 백오프) + `DeadLetterPublishingRecoverer` → `{topic}.DLT`
   - [ ] "재시도 대상이 아닌 예외"(계약 위반) 분류
+  - [ ] consumer `allow.auto.create.topics=false`
+  - [ ] **기동 시 토픽 검증**: AdminClient로 서비스가 쓰는 토픽의 존재 여부와 파티션 수를 확인하고, 없거나 다르면 부팅 실패 (브로커 자동 생성 대비, ADR-0008)
   - [ ] `IdempotentEventProcessor` 자리 (processed_event 테이블 또는 Redis, 서비스가 선택)
 
 ## 4. `libs/contracts` (서비스 간 약속만)
@@ -150,15 +165,18 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 
 ## 7. infra / deploy
 
-- [ ] `infra/init-databases.sql`: `fds_detection`, `fds_alert`, `fds_fakepg` (이미 있으면 건너뛰기)
+- [ ] (선행, 사용자가 직접) 기존 `fds_transaction`, `fds_alert` 삭제 → `fds_app` 롤 생성 (ADR-0008)
+- [ ] `infra/init-databases.sql`: `fds_detection`, `fds_alert`, `fds_fakepg` (이미 있으면 건너뛰기). 실행 계정은 `-U $DB_ADMIN_USER` (`postgres` 롤 없음). owner는 `fds_app`
 - [ ] `infra/db/README.md`: 적용 순서와 방법 (사람이 직접 적용)
 - [ ] `infra/db/<service>/V1__init.sql`: `processed_event` 베이스라인만 (도메인 표는 M1~M3)
 - [ ] `infra/kafka/create-topics.sh`: 토픽을 **명시적으로 생성** (자동 생성에 기대지 않는다)
   - `payment.authorized.v1` 파티션 12, `fds.alert.raised.v1` 6, `fds.alert.feedback.v1` 3, `sim.ground-truth.v1` 6, 각 `.DLT`
-  - RF = 0-2 결과, retention 7d
+  - RF = 1 (브로커 1대), retention 7d
+  - **어떤 앱보다 먼저 실행한다.** 자동 생성으로 파티션 1개짜리가 이미 생겼다면 지우고 다시 만든다 (파티션 수를 나중에 늘리면 키 순서가 깨진다)
+  - 스크립트는 멱등으로 만든다 (`--if-not-exists`) + 마지막에 `--describe`로 파티션 수를 출력한다
 - [ ] `infra/compose.yaml`: 로컬 개발용 (Postgres/Redis/Kafka). 운영 인프라를 띄우는 용도가 아니다
-- [ ] 공용 `Dockerfile`: multi-stage, `ARG MODULE`, BuildKit Gradle 캐시, **Pinpoint agent 포함**(버전 고정, `-javaagent`, `applicationName`/`agentId`는 env)
-- [ ] `deploy/docker-compose.yml`: `fds-net` + `infra-net`(external), 서비스별 `mem_limit`, 호스트 노출은 gateway만
+- [ ] 공용 `Dockerfile`: multi-stage, `ARG MODULE`, BuildKit Gradle 캐시, **Pinpoint agent 3.1.1 포함**(`-javaagent`, `applicationName`/`agentId`/`PINPOINT_COLLECTOR_HOST`는 env)
+- [ ] `deploy/docker-compose.yml`: `fds-net` + `infra-net`(external) + Pinpoint Docker 네트워크(external), 서비스별 `mem_limit`(ADR-0008 표), 호스트 노출은 gateway만
 - [ ] `.env.example`, `deploy/.env.example`: 자격증명 키만 적는다. fallback 기본값을 두지 않는다
 
 ## 8. 스파이크 결과 기록
@@ -174,7 +192,8 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 
 ## 9. 문서·규칙 (Claude 담당)
 
-- [ ] 프로젝트 `CLAUDE.md` 작성: 코드 규칙(헥사고날 패키지, 네이밍, `TransactionPort`, Kafka 규칙)을 lab-server 형식으로. 골격 PR이 머지된 뒤 실제 구조에 맞춰 쓴다
+- [x] 프로젝트 `CLAUDE.md` 초안 작성 (2026-10-16): 코드 규칙(헥사고날 패키지, 네이밍, `TransactionPort`, Kafka 규칙, F001 불변식, 리뷰 체크리스트)
+- [ ] 골격 PR이 머지된 뒤 `CLAUDE.md`를 실제 경로·클래스명에 맞춰 개정하고, 스파이크 S3 결과(suspend 리스너 가능 여부)를 반영
 - [ ] §8 결과를 받아 ADR 0001/0006/0008/0009 개정
 - [ ] 골격 PR 리뷰: Konsist 규칙, convention plugin 중복, 시크릿 누출 확인
 

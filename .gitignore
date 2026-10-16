@@ -1,0 +1,38 @@
+# ── 시크릿 (절대 커밋 금지) ──
+.env
+deploy/.env
+*.env.local
+
+# ── Gradle / Kotlin 빌드 산출물 ──
+.gradle/
+**/build/
+.kotlin/
+out/
+
+# ── IDE / OS ──
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.DS_Store
+Thumbs.db
+
+# ── 에이전트 스킬 설치본 (외부 스킬은 잠금 파일로 재설치한다) ──
+# .claude/commands/ 는 이 저장소의 커맨드라 커밋한다. 외부에서 받은 스킬 원본·링크만 제외한다.
+.agents/
+.claude/skills/
+.claude/settings.local.json
+
+# ── 셸 충돌 덤프 ──
+*.stackdump
+
+# ── Postman 로컬 워크스페이스 (요청 본문에 테스트 자격증명이 들어갈 수 있다) ──
+postman/
+
+# ── 로컬 실행 로그 ──
+logs/
+*.log
+
+# ── Pinpoint agent 바이너리 (이미지 빌드 때 받는다) ──
+pinpoint-agent*/

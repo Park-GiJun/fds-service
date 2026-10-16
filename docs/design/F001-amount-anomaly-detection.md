@@ -1,0 +1,339 @@
+# F001. 평소 대비 이상 금액 탐지 및 알림
+
+> 상태: Draft · 작성: 2026-10-16 · 관련 ADR: 0003, 0004, 0005, 0006, 0007, 0008
+
+## 1. 문제 정의
+
+> 평소 한 번에 **최대 10만 원** 정도 쓰던 사용자가 갑자기 **100만 원**을 결제했다.
+
+"평소"는 **사용자 개인**을 기준으로 정의해야 한다. 전체 평균을 쓰면 안 된다. 고액 소비자의 100만 원은 정상이고, 학생의 30만 원은 이상일 수 있다.
+
+### 1.1 목표 (In scope)
+- 승인된 거래 1건을 사용자 개인 baseline과 비교해 **금액 이상**을 판정한다.
+- 판정 근거(reason code + baseline 수치)를 담은 알림을 만든다.
+- 알림을 저장·중복 억제하고, `NotificationPort`로 내보낸다.
+- 봇의 정답 데이터로 탐지 품질을 측정한다.
+
+### 1.2 비목표 (Out of scope, 이후 기능 후보)
+| 항목 | 여기서 다루지 않는 이유 | 후보 |
+|---|---|---|
+| 분할 결제 (100만 = 10만 × 10회, 5분 안에) | 건별 금액 룰로는 못 잡는다. velocity 계열 | F002 |
+| 해외/신규 가맹점/새벽 시간대 | 다른 feature 축 | F003+ |
+| 승인 차단 (pre-auth) | 동기 경로, latency budget 설계가 따로 필요 | Phase 2 |
+| 취소/환불 반영 | 이벤트 모델 확장이 필요 | F001 후속 |
+| 점진적 증가(drift) | 매주 10%씩 오르는 소비는 **이상이 아니라고 정의**한다 | - |
+
+## 2. 용어
+
+| 용어 | 정의 |
+|---|---|
+| Baseline / 프로필 | 사용자의 최근 정상 거래 금액 분포 요약 |
+| 관측 윈도우 `W` | baseline 계산에 쓰는 기간. 기본 90일 (이벤트 시간 기준) |
+| 표본 수 `n` | 윈도우 안에서 baseline에 **포함되는** 거래 수 |
+| Pending 거래 | 알림이 나갔지만 운영자 판정이 아직 없는 거래. baseline에서 **제외**한다 |
+| Rule set version | 임계값 묶음의 버전. 모든 판정에 기록해서 재현할 수 있게 한다 |
+
+## 3. 흐름
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant BOT as traffic-bot
+  participant PG as fake-pg
+  participant K as Kafka
+  participant DET as detection-service
+  participant R as Redis
+  participant DB as PG(fds_detection)
+  participant ALR as alert-service
+  participant N as NotificationPort
+
+  BOT->>PG: POST /v1/payments
+  PG-->>BOT: 200 APPROVED (txnId)
+  PG->>K: payment.authorized.v1 (key=userId)
+  K->>DET: consume (partition = hash(userId))
+  DET->>R: 멱등 체크 fds:{u}:processed (txnId)
+  alt 이미 처리됨
+    DET->>K: offset commit (skip)
+  else 처음
+    DET->>R: 프로필 snapshot 조회
+    DET->>DET: 룰 평가 (순수 함수)
+    DET->>DB: evaluation 기록 (모든 거래)
+    opt 이상 판정
+      DET->>K: fds.alert.raised.v1 (alertId 결정적) — ack 대기
+    end
+    DET->>R: Lua: 프로필 반영 + processed 마킹 (원자)
+    DET->>K: offset commit
+  end
+  K->>ALR: consume
+  ALR->>ALR: UNIQUE(alert_id) insert + cooldown 병합
+  ALR->>ALR: outbox(notification) 같은 트랜잭션
+  ALR->>N: outbox relay → notify()
+```
+
+## 4. 핵심 설계 결정
+
+### 4.1 프로필을 누가 소유하는가 — detection-service ([ADR-0005](../adr/0005-profile-ownership.md))
+
+처음 떠오르는 안은 profile-service를 따로 두고, 같은 토픽을 서로 다른 consumer group으로 소비하는 것이다. **이 안은 틀렸다.**
+
+```
+t0: profile-service가 100만 원 거래를 먼저 반영 → max = 1,000,000
+t1: detection-service가 같은 거래를 평가 → ratio = 1.0 → 탐지 실패
+```
+
+두 consumer group 사이에는 순서 보장이 없다. 그래서 **평가 대상 거래가 자기 자신의 baseline을 오염시킬 수 있다.** 해결책:
+
+- 프로필 읽기 → 평가 → 프로필 갱신을 **한 서비스, 한 파티션 consumer 안에서 직렬로** 처리한다.
+- 토픽 키가 `userId`라서 같은 사용자의 거래는 같은 파티션, 같은 스레드/코루틴에서 순서대로 처리된다.
+- 다른 서비스가 프로필이 필요하면 이벤트에 실린 snapshot을 쓴다. 나중에 조회 API가 필요해지면 detection-service가 제공한다.
+
+### 4.2 이상 판정된 거래는 baseline에 넣지 않는다
+
+사기 거래를 baseline에 넣으면 max가 100만 원으로 올라가고, **두 번째 사기 결제는 정상으로 판정된다.** 그래서:
+
+| 거래 상태 | baseline 포함 여부 |
+|---|---|
+| 정상 판정 | 포함 |
+| 이상 판정, 피드백 대기 (PENDING) | **제외** |
+| 운영자가 `LEGIT` 판정 | 그때 포함 (feedback 이벤트로 반영) |
+| 운영자가 `FRAUD` 판정 | 계속 제외 |
+
+트레이드오프: 아무도 검토하지 않은 정상 고액 결제(가전 구매 등)가 계속 제외되면, 비슷한 금액에서 반복 오탐이 난다. Phase 1은 이 리스크를 감수한다. 자동 승격 정책(N일 무응답 시 포함)은 M5에서 다시 본다.
+
+### 4.3 승인 이후 비동기 탐지 ([ADR-0004](../adr/0004-async-post-auth-detection.md))
+
+Phase 1은 알림만 하므로 결제 경로 latency에 관여하지 않는다. 대신 **"늦게라도 반드시 평가한다"** 를 보장한다.
+Redis 장애 시 fail-open(평가 생략)하지 않는다. 파티션을 pause하고 lag 알람을 띄운다.
+
+## 5. 탐지 로직
+
+### 5.1 Baseline feature
+
+윈도우 `W=90d` 안의 **포함 대상** 거래 금액 `x₁..xₙ`으로 계산한다.
+
+| Feature | 정의 | 용도 |
+|---|---|---|
+| `n` | 표본 수 | 자격 판정 |
+| `spanDays` | 가장 오래된 표본 ~ 현재 (일) | 자격 판정 (하루에 몰린 10건을 baseline으로 쓰지 않으려고) |
+| `max` | max(xᵢ) | R-AMT-001 |
+| `p95` | 95 percentile | 알림 설명용, 향후 룰 |
+| `medLn` | median(ln xᵢ) | R-AMT-002 |
+| `madLn` | median(\|ln xᵢ − medLn\|) | R-AMT-002 |
+
+**왜 로그 스케일인가**: 결제 금액은 오른쪽 꼬리가 긴 분포(log-normal에 가깝다)다. 원 단위로 평균/표준편차를 내면 고액 몇 건에 끌려가서 쓸 수가 없다.
+**왜 median/MAD인가**: 평균/표준편차는 outlier에 민감하다. 이상값을 찾으려는 통계가 이상값에 오염되면 안 된다.
+
+### 5.2 룰
+
+모든 임계값은 Config Server(`detection-service.yml`의 `fds.rules.*`)에서 받고, 바뀌면 `ruleSetVersion`이 증가한다.
+
+**자격(Eligibility)**: `n ≥ N_MIN(10)` 그리고 `spanDays ≥ SPAN_MIN(7)` 이면 *개인 baseline 보유*로 본다.
+
+| Rule ID | 조건 | 기본값 | 의미 |
+|---|---|---|---|
+| `R-AMT-001` MaxRatio | 자격 O ∧ `A ≥ k · max` ∧ `A ≥ FLOOR` | `k = 5.0`, `FLOOR = 300,000` | 평소 최대치의 k배 이상. FLOOR는 "5천 원 쓰던 사람이 3만 원" 같은 소액 오탐을 막는다 |
+| `R-AMT-002` RobustZ | 자격 O ∧ `z ≥ Z_TH` ∧ `A ≥ FLOOR`<br/>`z = (ln A − medLn) / (1.4826 · max(madLn, MAD_EPS))` | `Z_TH = 3.5`, `MAD_EPS = 0.1` | 분포 대비 극단값 (modified z-score, Iglewicz–Hoaglin 3.5 기준). `MAD_EPS`는 정기결제처럼 금액이 같아 MAD=0인 경우의 0-나눗셈 방지 |
+| `R-AMT-003` ColdStart | 자격 X ∧ `A ≥ COLD_FLOOR` | `COLD_FLOOR = 1,000,000` | baseline이 없는 신규 사용자의 고액 결제 |
+
+### 5.3 심각도
+
+| Severity | 조건 |
+|---|---|
+| `HIGH` | R-AMT-001 hit ∧ ratio(`A / max`) ≥ 10 ∧ R-AMT-002 hit |
+| `MEDIUM` | R-AMT-001 hit 또는 R-AMT-002 hit (HIGH가 아닌 경우) |
+| `LOW` | R-AMT-003만 hit |
+| (알림 없음) | hit 없음 |
+
+판정 함수는 **순수 함수**로 만든다: `evaluate(txn, profileSnapshot, ruleSet) → Decision`.
+I/O가 없어서 property-based 테스트와 과거 데이터 replay를 할 수 있다.
+
+### 5.4 계산 예시 (문제 정의의 케이스)
+
+직장인 페르소나, 최근 90일 60건, 8,000원 ~ 100,000원, 중앙값 약 25,000원.
+
+| 항목 | 값 |
+|---|---|
+| `max` | 100,000 |
+| `medLn` | ln(25,000) ≈ 10.127 |
+| `madLn` | 0.70 (가정) → scale = 1.4826 × 0.70 ≈ 1.038 |
+| 거래 `A` | 1,000,000 → ln A ≈ 13.816 |
+| ratio | 10.0 → R-AMT-001 hit (≥5, ≥FLOOR) |
+| z | (13.816 − 10.127) / 1.038 ≈ **3.55** → R-AMT-002 hit (≥3.5) |
+| 결과 | **HIGH** |
+
+같은 사용자가 **400,000원**을 결제하면 ratio = 4.0이라 R-AMT-001 miss, z ≈ 2.67이라 R-AMT-002도 miss → 알림 없음.
+이 경계가 맞는지는 M4 품질 리포트에서 시나리오별로 검증한다.
+
+### 5.5 엣지 케이스
+
+| 케이스 | 처리 |
+|---|---|
+| 같은 이벤트 중복 수신 | `processed` 집합으로 skip. 그래도 새면 `alertId`가 결정적이라 alert-service의 UNIQUE에서 막힌다 |
+| 순서가 뒤바뀐 이벤트 (approvedAt < 프로필 최신 시각) | 현재 프로필로 평가하고, 윈도우 반영은 이벤트 시각 기준으로 한다. 지연 도착(`now − approvedAt > 24h`)은 평가만 하고 metric을 남긴다 |
+| KRW가 아닌 통화 | Phase 1은 평가하지 않는다 (`SKIPPED_UNSUPPORTED_CURRENCY`) + metric |
+| 금액 ≤ 0 | 계약 위반 → DLT |
+| 같은 사용자의 연속 이상 결제 | alert-service가 cooldown(10분) 안의 같은 사용자/룰 알림을 **한 케이스로 병합**한다. 이벤트는 각각 남긴다 |
+| 정기결제 (금액이 매번 같음) | MAD → 0 이므로 `MAD_EPS` 하한을 적용한다 |
+
+## 6. 데이터 설계
+
+### 6.1 Redis (detection-service 소유)
+
+키에는 hash tag `{userId}`를 붙인다. 지금은 단일 노드지만, Redis Cluster로 옮겨도 Lua 스크립트가 같은 슬롯에서 돌게 하려는 것이다.
+
+| Key | Type | 내용 | TTL |
+|---|---|---|---|
+| `fds:{u}:amounts` | ZSET | score = approvedAt(epoch ms), member = `txnId:amount` — baseline 포함 거래만 | 마지막 갱신 + 100d |
+| `fds:{u}:pending` | HASH | txnId → `amount:approvedAt` (피드백 대기, 제외 거래) | 30d |
+| `fds:{u}:processed` | ZSET | score = 처리 시각, member = txnId — 멱등 체크 | 7d 지난 항목은 갱신 시 정리 |
+
+- 갱신은 Lua 1회로 한다: ① 윈도우 밖 제거(`ZREMRANGEBYSCORE`) ② 상한 `MAX_SAMPLES=500` 초과분 제거 ③ 정상이면 `amounts`, 이상이면 `pending`에 추가 ④ `processed` 마킹.
+- 통계(median/MAD/max)는 snapshot을 읽어 **애플리케이션에서** 계산한다. 표본이 500개 이하라 비용이 작고, 정확하고, 디버깅하기 쉽다.
+- **용량 추정**: 사용자당 최대 500 × 약 40B ≈ 20KB. 봇 사용자 1만 명이면 최대 약 200MB. 사용자 수를 크게 늘릴 때는 고정 크기 log-bucket histogram으로 바꾸는 안을 검토한다 (ADR 후보).
+- **Redis 유실 시 복구**: `evaluation` 테이블에서 최근 90일 정상 거래로 프로필을 재구성하는 배치를 둔다 (M5). 그래서 evaluation 기록이 *모든 거래*를 저장해야 한다.
+
+### 6.2 PostgreSQL `fds_detection`
+
+```sql
+CREATE TABLE evaluation (
+  txn_id            VARCHAR(64)  PRIMARY KEY,
+  user_id           VARCHAR(64)  NOT NULL,
+  amount            BIGINT       NOT NULL,
+  currency          CHAR(3)      NOT NULL,
+  approved_at       TIMESTAMPTZ  NOT NULL,
+  evaluated_at      TIMESTAMPTZ  NOT NULL,
+  decision          VARCHAR(16)  NOT NULL,   -- PASS | ALERT | SKIPPED_*
+  severity          VARCHAR(8),
+  hit_rules         VARCHAR(64)[] NOT NULL DEFAULT '{}',
+  rule_set_version  INT          NOT NULL,
+  baseline_snapshot JSONB        NOT NULL,   -- n, spanDays, max, p95, medLn, madLn, ratio, z
+  baseline_state    VARCHAR(16)  NOT NULL    -- INCLUDED | PENDING | EXCLUDED
+) PARTITION BY RANGE (approved_at);           -- 월 단위 파티션, 보존 13개월
+CREATE INDEX ON evaluation (user_id, approved_at DESC);
+```
+
+모든 거래를 남기는 이유는 세 가지다: ① 오탐/미탐 분석 ② 임계값을 바꿨을 때 과거 데이터로 replay ③ Redis 재구성.
+
+### 6.3 PostgreSQL `fds_alert`
+
+```sql
+CREATE TABLE alert_case (
+  case_id        UUID PRIMARY KEY,
+  user_id        VARCHAR(64) NOT NULL,
+  status         VARCHAR(16) NOT NULL,     -- OPEN | CONFIRMED_FRAUD | LEGIT | AUTO_CLOSED
+  severity       VARCHAR(8)  NOT NULL,     -- 병합된 알림 중 최대
+  opened_at      TIMESTAMPTZ NOT NULL,
+  last_alert_at  TIMESTAMPTZ NOT NULL,
+  version        BIGINT      NOT NULL      -- optimistic lock
+);
+CREATE TABLE alert (
+  alert_id   UUID PRIMARY KEY,             -- 멱등 키 (결정적)
+  case_id    UUID NOT NULL REFERENCES alert_case,
+  txn_id     VARCHAR(64) NOT NULL,
+  payload    JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE notification_outbox (
+  id           BIGSERIAL PRIMARY KEY,
+  case_id      UUID NOT NULL,
+  channel      VARCHAR(32) NOT NULL,       -- adapter 식별자
+  payload      JSONB NOT NULL,
+  status       VARCHAR(16) NOT NULL,       -- PENDING | SENT | FAILED
+  attempts     INT NOT NULL DEFAULT 0,
+  next_try_at  TIMESTAMPTZ NOT NULL
+);
+```
+
+## 7. 이벤트 계약
+
+공통 envelope는 [overview §6](../architecture/overview.md#6-메시징-규약)을 따른다.
+
+### 7.1 `payment.authorized.v1` (producer: fake-pg, key: userId)
+```json
+{
+  "txnId": "pg_01J…", "userId": "u_000123", "cardMasked": "****-****-****-1234",
+  "merchantId": "m_0042", "mcc": "5732", "amount": 1000000, "currency": "KRW",
+  "channel": "ONLINE", "country": "KR", "approvedAt": "2026-10-16T05:12:33.120Z"
+}
+```
+
+### 7.2 `fds.alert.raised.v1` (producer: detection-service, key: userId)
+```json
+{
+  "alertId": "uuidv5(txnId + ruleSetVersion)", "txnId": "pg_01J…", "userId": "u_000123",
+  "severity": "HIGH", "hitRules": ["R-AMT-001", "R-AMT-002"], "ruleSetVersion": 3,
+  "amount": 1000000, "currency": "KRW", "approvedAt": "…",
+  "baseline": { "n": 60, "spanDays": 88, "max": 100000, "p95": 92000,
+                "medLn": 10.127, "madLn": 0.70, "ratio": 10.0, "z": 3.55 },
+  "detectedAt": "…"
+}
+```
+`alertId`를 결정적으로 만드는 이유: detection-service가 재처리하면 같은 알림이 다시 발행될 수 있다(§8). 이 중복을 alert-service가 UNIQUE 제약 하나로 흡수한다.
+
+### 7.3 `fds.alert.feedback.v1` (producer: alert-service, key: userId)
+`{ "caseId", "userId", "txnIds": [...], "label": "FRAUD | LEGIT", "decidedBy", "decidedAt" }`
+
+### 7.4 `sim.ground-truth.v1` (producer: traffic-bot, key: userId)
+`{ "txnId", "scenario": "SPIKE_10X | NORMAL | DRIFT | COLD_LARGE | LEGIT_BIG_PURCHASE", "expectedAnomaly": true }`
+FDS 서비스는 **이 토픽을 절대 구독하지 않는다** (정답 유출 방지). 품질 리포트 작업만 읽는다.
+
+## 8. 신뢰성: 장애 지점별 동작 (detection-service)
+
+처리 순서: ① 멱등 체크 → ② 평가 → ③ evaluation insert → ④ 알림 발행(ack 대기) → ⑤ Redis Lua 갱신 + processed → ⑥ offset commit
+
+| 실패 지점 | 결과 | 안전한 이유 |
+|---|---|---|
+| ③ 전 | 재소비 → 처음부터 | 부수효과 없음 |
+| ③ 후 ④ 전 | 재소비 → evaluation upsert, 재평가 | `txn_id` PK, `ON CONFLICT DO UPDATE` |
+| ④ 후 ⑤ 전 | 재소비 → 프로필 그대로 → **같은 판정** → 같은 alertId 재발행 | alert-service UNIQUE로 흡수 |
+| ⑤ 후 ⑥ 전 | 재소비 → processed hit → skip | 알림은 이미 ④에서 나감 |
+
+핵심 불변식: **프로필 갱신(⑤)은 알림 발행(④)이 확정된 뒤에만 한다.** 순서가 바뀌면 "프로필은 반영됐는데 알림은 유실"되는 구간이 생긴다.
+
+ruleSetVersion이 재처리 중간에 바뀌는 경우: alertId가 달라져 중복 알림이 생길 수 있다. 드물고 운영자가 인지할 수 있는 수준이라 허용한다.
+
+**alert-service**: `alert` insert + `alert_case` upsert + `notification_outbox` insert를 **한 DB 트랜잭션**(`TransactionPort.write { }`)으로 처리한 뒤 offset을 커밋한다. 발송은 outbox relay가 따로 한다. 그래서 Slack이 죽어도 consumer는 막히지 않고, 발송은 재시도된다 (지수 백오프, 최대 attempts 후 FAILED + metric).
+
+## 9. 품질 측정 (봇 ground truth)
+
+| 시나리오 | 봇 동작 | 기대 결과 |
+|---|---|---|
+| `NORMAL` | 페르소나 분포(log-normal)대로 결제 | 알림 없음 |
+| `SPIKE_10X` | 평소 max의 8~15배 1건 | MEDIUM/HIGH |
+| `DRIFT` | 4주 동안 매주 +10% | 알림 없음 (정의상 정상) |
+| `COLD_LARGE` | 가입 직후 100만 원 이상 | LOW |
+| `LEGIT_BIG_PURCHASE` | 고액 소비 페르소나의 100만 원 | 알림 없음 (오탐 측정용) |
+
+리포트(M4): 시나리오별 **precision, recall, 탐지 지연 p50/p99**, 룰별 기여도. 임계값을 바꿀 때는 이 리포트의 before/after를 PR에 첨부하는 것을 규칙으로 한다.
+
+## 10. 비기능 요구사항
+
+| 항목 | 목표 | 측정 |
+|---|---|---|
+| 처리량 | 지속 100 TPS, 버스트 500 TPS (1분) | 봇 rate 제어 + consumer lag |
+| 평가 지연 | `approvedAt` → alert 발행 p99 < 500ms (lag 없을 때) | detectedAt − approvedAt histogram |
+| 알림 지연 | alert 발행 → notify 성공 p99 < 5s | outbox SENT 시각 |
+| 정확도 | SPIKE_10X recall ≥ 0.95, NORMAL 오탐률 ≤ 0.5% | §9 리포트 |
+| 내구성 | 처리 완료 전 offset 미커밋 → 유실 0 | 장애 주입 테스트 (Redis/Kafka 재시작) |
+
+## 11. 테스트 전략
+
+| 레벨 | 대상 | 도구 |
+|---|---|---|
+| Domain | `evaluate()` 경계값, 엣지 케이스, 불변식(금액이 커지면 심각도가 떨어지지 않음) | Kotest + property-based |
+| Application | UseCase 처리 순서 (④가 ⑤보다 먼저인지) — port fake로 검증 | MockK / in-memory fake |
+| Adapter | Exposed 표 왕복(`<Agg>TableTest`) / Redis Lua 원자성, Kafka 직렬화 | embedded-postgres / Testcontainers |
+| Contract | 이벤트 JSON 스키마 하위 호환성 | `libs/contracts` 스냅샷 테스트 |
+| Architecture | domain → Spring 의존 금지, adapter 방향 | Konsist |
+| E2E | 봇 시나리오 → 알림 | 홈서버 스테이징 + §9 리포트 |
+
+## 12. 남은 결정 / 리스크
+
+| # | 항목 | 상태 |
+|---|---|---|
+| 1 | 알림 adapter (Slack / Discord / ...) | 미정. Port + Logging adapter로 시작 |
+| 2 | ~~동기 호출 클라이언트~~ | 결정됨: OpenFeign 미사용 ([ADR-0003](../adr/0003-sync-inter-service-client.md)) |
+| 3 | ~~이벤트 직렬화~~ | 결정됨: String + JSON envelope ([ADR-0007](../adr/0007-event-schema-format.md)) |
+| 4 | Pending 거래 자동 승격 정책 | M5 |
+| 5 | 임계값(k, Z_TH, FLOOR) 초기값의 타당성 | M4 리포트로 보정 |
+| 6 | Pinpoint 첫 연동 (JDK 25 지원 여부), Ktor/coroutine trace 연속성 | M0~M1에서 확인 |

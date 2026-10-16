@@ -1,0 +1,172 @@
+# FDS 아키텍처 개요
+
+> 상태: Draft · 최종 수정: 2026-10-16
+
+## 1. 목표와 범위
+
+카드/간편결제 승인 거래를 실시간으로 받아 **사용자 개인의 평소 패턴에서 벗어난 거래**를 탐지하고 운영자에게 알린다.
+
+- **Phase 1 (현재)**: 승인 *이후* 비동기 탐지 → 알림 (post-authorization). 거래를 막지 않는다.
+- **Phase 2 (예정)**: 승인 *이전* 동기 스코어링 (pre-authorization, timeout budget + fail-open).
+
+실제 결제사와 연동하지 않는다. 거래는 전부 **트래픽 봇이 만들고**, 봇이 **Fake PG**에 결제를 요청하면 PG가 승인 이벤트를 Kafka로 발행한다.
+봇은 자기가 심은 이상 거래의 정답(ground truth)을 알고 있다. 그래서 탐지 품질(precision/recall)을 **정량적으로** 잴 수 있다.
+이 프로젝트에서 가장 중요한 설계 포인트다.
+
+## 2. 시스템 컨텍스트
+
+```mermaid
+flowchart LR
+  subgraph SIM["시뮬레이션 영역 (MSA 외부 시스템 역할, Ktor)"]
+    BOT["traffic-bot<br/>코루틴 + 스케줄러"]
+    PG["fake-pg<br/>가짜 결제 승인 서버"]
+  end
+
+  subgraph FDS["FDS MSA (Spring Boot, WebFlux)"]
+    GW["api-gateway"]
+    DET["detection-service<br/>(프로필 소유)"]
+    ALR["alert-service<br/>(케이스·알림)"]
+  end
+
+  subgraph PLAT["플랫폼"]
+    CFG["config-server"]
+    EUR["discovery-server<br/>(Eureka)"]
+  end
+
+  subgraph HOME["홈서버 인프라"]
+    K[("Kafka")]
+    R[("Redis")]
+    PGDB[("PostgreSQL")]
+    PP["Pinpoint"]
+  end
+
+  BOT -- "HTTP 결제 요청" --> PG
+  BOT -. "sim.ground-truth.v1" .-> K
+  PG -- "payment.authorized.v1" --> K
+  K --> DET
+  DET <--> R
+  DET --> PGDB
+  DET -- "fds.alert.raised.v1" --> K
+  K --> ALR
+  ALR --> PGDB
+  ALR -- "NotificationPort" --> EXT["Slack / Discord / ...<br/>(adapter 미정)"]
+  ALR -- "fds.alert.feedback.v1" --> K
+  K --> DET
+  OP(("운영자")) --> GW --> ALR
+```
+
+## 3. 서비스 목록
+
+| 서비스 | 스택 | 책임 | 데이터 소유 | Eureka 등록 |
+|---|---|---|---|---|
+| `config-server` | Spring Cloud Config | 설정 중앙화, 룰 임계값 배포 | config repo (git) | O |
+| `discovery-server` | Spring Cloud Netflix Eureka | 서비스 디스커버리 | - | - |
+| `api-gateway` | Spring Cloud Gateway (WebFlux) | 운영자 API 진입점, 라우팅 | - | O |
+| `detection-service` | Spring Boot WebFlux + Coroutines | 거래 평가, **사용자 지출 프로필 소유**, 평가 이력 기록 | Redis(profile), PG `fds_detection` | O |
+| `alert-service` | Spring Boot WebFlux + Coroutines | 알림 케이스 저장, 중복 억제, 발송, 운영자 피드백 | PG `fds_alert` | O |
+| `fake-pg` | Ktor | 결제 승인 흉내, 승인 이벤트 발행 | PG `fake_pg` | X (외부 시스템 역할) |
+| `traffic-bot` | Ktor + Coroutines | 가상 사용자·거래 생성, 이상 시나리오 주입, 정답 발행 | 메모리 + PG `sim` (선택) | X |
+
+**경계 원칙**
+- `fake-pg`와 `traffic-bot`은 "FDS 바깥 세상"이다. FDS 서비스는 이 둘을 HTTP로 호출하지 않고, Kafka 이벤트로만 받는다.
+- **다른 서비스의 상태 변경은 Kafka로만 한다. 동기 HTTP는 조회에만 쓴다** ([ADR-0003](../adr/0003-sync-inter-service-client.md)). OpenFeign은 쓰지 않고, 조회가 필요하면 `@HttpExchange` + Eureka(`@LoadBalanced WebClient`)로 한다.
+- Phase 1에는 서비스 간 동기 호출이 아예 없다. 알림에 필요한 컨텍스트(baseline snapshot)는 이벤트에 담아 보낸다.
+- Database per service: 홈서버 PostgreSQL 하나에 **DB(또는 schema)와 계정을 서비스별로 나눈다**. 다른 서비스의 테이블은 읽지 않는다.
+
+## 4. 기술 스택 (2026-10 기준)
+
+| 영역 | 선택 | 비고 |
+|---|---|---|
+| 언어/런타임 | **Kotlin 2.3.x, JDK 25** | lab-server와 툴체인 통일. Pinpoint 호환은 M0에서 확인. [ADR-0001](../adr/0001-baseline-stack.md) |
+| 프레임워크 | **Spring Boot 4.1.x** | 4.2 GA가 2026-11 예정이라, 나오면 업그레이드 PR을 따로 연다 |
+| Spring Cloud | **2025.1.x (Oakwood)** | Boot 4.1 호환. Paddington(2026.0)은 아직 milestone |
+| Web | Spring WebFlux + Kotlin Coroutines | WebAdapter → port → handler → adapter까지 전부 `suspend fun` |
+| 서비스 간 통신 | 쓰기: Kafka / 읽기: `@HttpExchange` | **OpenFeign 미사용**. [ADR-0003](../adr/0003-sync-inter-service-client.md) |
+| 영속성 | **Exposed 1.5.x DSL** (`exposed-r2dbc`) | `TransactionPort`, 수동 SQL 마이그레이션. [ADR-0006](../adr/0006-persistence-exposed-r2dbc.md) |
+| Kafka | **Reactor Kafka** (`KafkaReceiver`/`KafkaSender`) | 파티션별 `concatMap`, 처리 후 ack, 키 `userId`, String + JSON. [ADR-0007](../adr/0007-event-schema-format.md), [ADR-0009](../adr/0009-reactor-kafka.md) |
+| 캐시/상태 | Redis (Lettuce, coroutine API) | 프로필 저장소. Lua로 원자 갱신, prefix `fds:` |
+| 시뮬레이터 | Ktor 3.x (server + client) | [ADR-0002](../adr/0002-ktor-for-simulation.md) |
+| 디스커버리/설정 | Eureka, Config Server (+ Spring Cloud Bus over Kafka로 refresh) | N100 메모리 예산 주의. [ADR-0008](../adr/0008-homeserver-infra.md) |
+| APM | Pinpoint (홈서버에 기동되어 있음, **FDS가 첫 연동**) | Ktor 구간 trace는 일부 끊길 수 있음 (§7) |
+| 테스트 | JUnit5 / Kotest, MockK, embedded-postgres, Testcontainers(Redis/Kafka), Konsist | |
+
+## 5. 서비스 내부 구조: Hexagonal
+
+모든 Spring 서비스는 같은 레이아웃을 쓴다.
+
+```
+services/detection-service/
+├── domain/        # Gradle 모듈. 순수 Kotlin. Spring·Exposed·Kafka 의존 금지
+│   └── model, rule, policy, event(도메인 이벤트)
+└── app/           # Gradle 모듈. Spring Boot 앱
+    ├── application/
+    │   ├── port/in/       # UseCase 인터페이스 (EvaluateTransactionUseCase …)
+    │   ├── port/out/      # LoadSpendingProfilePort, PublishAlertPort …
+    │   └── service/       # UseCase 구현. 트랜잭션/멱등 경계는 여기서 정한다
+    ├── adapter/
+    │   ├── in/kafka, in/web
+    │   └── out/redis, out/persistence(Exposed), out/kafka
+    └── config/
+```
+
+- `domain`을 **별도 Gradle 모듈**로 떼면 Spring 의존이 컴파일 단계에서 막힌다. 패키지 규칙(adapter→application→domain 방향)은 **Konsist 테스트**로 강제한다.
+- 공유 모듈은 둘이고, 섞지 않는다 (lab-server 규칙을 승계).
+  - `libs/contracts`: 토픽 이름 + 페이로드 + 여러 서비스가 같은 뜻으로 쓰는 값(`UserId`, `Money`). Spring/Kafka 의존 금지.
+  - `libs/shared`: 기술 공통 (`TransactionPort`, Exposed 헬퍼, 예외 카테고리, 공통 yml). 도메인 지식 금지.
+  - 무언가를 넣고 싶을 때는 "두 서비스 사이의 약속인가, 한 서비스의 사정인가"를 먼저 따진다.
+
+### 저장소(monorepo) 레이아웃
+
+```
+fds-service/
+├── build-logic/                 # convention plugins (kotlin, spring-service, ktor-app, testing)
+├── gradle/libs.versions.toml    # version catalog
+├── platform/{config-server, discovery-server, api-gateway}
+├── services/{detection-service, alert-service}/{domain, app}
+├── simulation/{fake-pg, traffic-bot}
+├── libs/{shared, contracts}     # shared: 기술 공통(TransactionPort, 예외 카테고리 …) / contracts: 토픽·페이로드만
+├── config-repo/                 # Config Server git backend (search-paths)
+├── infra/{init-databases.sql, db/<service>/V*.sql}
+├── deploy/{docker-compose.yml, .env.example}
+└── docs/
+```
+
+## 6. 메시징 규약
+
+| 항목 | 규약 |
+|---|---|
+| 토픽 이름 | `{도메인}.{이벤트}.v{N}`, 예: `payment.authorized.v1` |
+| 키 | 사용자 단위 순서를 보장해야 하는 토픽은 **`userId`** |
+| 직렬화 | JSON + envelope(`eventId`, `eventType`, `schemaVersion`, `occurredAt`, `producer`, `payload`). [ADR-0007](../adr/0007-event-schema-format.md) |
+| 전달 보장 | at-least-once. 소비자가 **멱등 처리**한다 (eventId/txnId 기준) |
+| Producer | `enable.idempotence=true`, `acks=all` |
+| Consumer | 수동 커밋. 처리가 완전히 끝난 뒤에만 커밋한다 |
+| 실패 처리 | 재시도(지수 백오프, 최대 N회) 후 `{topic}.DLT`. 인프라 장애(Redis 다운 등)는 DLT로 보내지 않고 **파티션 pause** |
+| 시간 | 모든 시각은 UTC `Instant`(ISO-8601). 탐지 윈도우는 **이벤트 시간**(`approvedAt`) 기준 |
+| 금액 | `Long` (KRW, 원 단위) + `currency`. 부동소수점 금지 |
+
+> 홈서버 Kafka가 단일 브로커면 RF=1이라 브로커 장애 시 유실 가능성이 있다. 학습/개인 프로젝트로 감수하는 리스크로 문서에 남겨 둔다.
+
+## 7. 관측성
+
+- **Trace**: Pinpoint agent(`-javaagent`)를 모든 JVM 서비스에 붙인다. 홈서버 Pinpoint에 연동된 프로젝트가 아직 없으므로, M0에서 collector 주소, 버전, JDK 25 지원 여부를 먼저 확인한다. Kafka header로 trace가 전파되는지도 확인해야 한다 (Pinpoint Kafka plugin).
+  - 리스크: Ktor(Netty engine)와 Kotlin coroutine 컨텍스트 전환 구간에서 trace가 끊길 수 있다. Phase 1에서는 **`txnId`를 상관관계 키로** 쓰고 모든 로그에 MDC로 남겨 보완한다.
+- **Metrics** (Actuator/Micrometer): consumer lag, 평가 지연(p50/p99), 룰별 hit 수, 알림 발송 성공/실패, DLT 유입 수.
+- **품질 지표**: 봇 ground truth와 알림을 join해 precision / recall / 탐지 지연을 낸다 (F001 §9).
+
+## 8. 보안·설정
+
+- 실제 PII는 없다. 카드번호는 처음 만들 때부터 마스킹 값(`****-****-****-1234`)만 쓴다.
+- Webhook URL, DB 비밀번호는 Config Server의 `{cipher}` 암호화 값으로 둔다. 평문 커밋 금지.
+- 운영자 API는 Gateway 뒤에만 노출한다. 인증은 Phase 1에서 단순 토큰으로 하고, 이후 설계 과제로 남긴다.
+
+## 9. 로드맵
+
+| 마일스톤 | 내용 | 완료 기준 |
+|---|---|---|
+| M0 | 저장소 골격, build-logic, version catalog, config/eureka 기동, Pinpoint agent 연동 확인 | 빈 서비스들이 Eureka에 등록되고 Config를 읽고, Pinpoint에 trace가 보임 |
+| M1 | fake-pg + traffic-bot | 봇이 정상 거래를 만들고 `payment.authorized.v1`이 쌓임 |
+| M2 | detection-service: 프로필 + R-AMT-001 | 주입한 SPIKE 시나리오가 `fds.alert.raised.v1`로 나옴 |
+| M3 | alert-service: 케이스 저장 + 중복 억제 + NotificationPort(Logging adapter) | 알림 1건 = 케이스 1건 (재처리해도 중복 없음) |
+| M4 | R-AMT-002(robust z), cold-start, 품질 리포트 | 시나리오별 precision/recall 리포트 |
+| M5 | 운영자 피드백 루프, 룰 hot-reload, 부하 테스트 | 피드백이 baseline에 반영됨, 목표 TPS 통과 |

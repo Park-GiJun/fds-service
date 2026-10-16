@@ -1,0 +1,19 @@
+# FDS (Fraud Detection System) 문서
+
+| 문서 | 내용 | 상태 |
+|---|---|---|
+| [architecture/overview.md](architecture/overview.md) | 시스템 전체 구조, 서비스 경계, 기술 스택, 공통 규약 | Draft |
+| [design/F001-amount-anomaly-detection.md](design/F001-amount-anomaly-detection.md) | 첫 기능: 평소 대비 이상 금액 탐지 및 알림 | Draft |
+| [adr/](adr/) | 아키텍처 결정 기록 (ADR) | - |
+
+## 역할 분담
+
+- **코드 작성**: 사용자
+- **Claude**: 설계 보조, 문서화, 코드 리뷰, 커밋 히스토리 관리
+
+## 문서 규칙
+
+- 설계가 바뀌면 코드보다 문서를 **먼저** 고친다. 문서와 코드가 다르면 문서 쪽을 버그로 본다.
+- 되돌리기 어려운 결정(스택, 경계, 데이터 소유권, 메시지 계약)은 반드시 ADR로 남긴다.
+- ADR 상태: `Proposed` → `Accepted` → (`Superseded by ADR-xxxx` | `Deprecated`)
+- 기능 설계 문서는 `design/F{번호}-{slug}.md` 형식을 쓴다.

@@ -113,8 +113,8 @@ spring:
 ```
 domain/src/main/kotlin/com/gijun/fds/<pkg>/          (model, rule, policy …)
 app/src/main/kotlin/com/gijun/fds/<pkg>/
-├─ application/{port/in, port/out, handler, dto}
-└─ infrastructure/{adapter/in/{web,message}, adapter/out/{persistence,message,cache,client}, config}
+├─ application/{port/inbound, port/outbound, handler, dto}
+└─ infrastructure/{adapter/inbound/{web,message}, adapter/outbound/{persistence,message,cache,client}, config}
 ```
 
 Konsist 아키텍처 테스트(`domain` → Spring 금지, 의존 방향)는 detection-service 의 것을 복사해 패키지만 바꾼다.

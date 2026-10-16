@@ -19,4 +19,4 @@
 
 ## 결과
 - lab-server와 운영 방식·설정·장애 대응 노하우를 공유할 수 있다.
-- Kafka 타입은 `adapter/in/message`, `adapter/out/message` 안에만 둔다. application 계층은 `suspend` port만 본다.
+- Kafka 타입은 `adapter/inbound/message`, `adapter/outbound/message` 안에만 둔다. application 계층은 `suspend` port만 본다.

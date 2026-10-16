@@ -97,17 +97,22 @@ flowchart LR
 ```
 services/detection-service/
 ├── domain/        # Gradle 모듈. 순수 Kotlin. Spring·Exposed·Kafka 의존 금지
-│   └── model, rule, policy, event(도메인 이벤트)
+│   └── com.gijun.fds.detection.domain.<aggregate>/{model, vo, enums, service, exception}
 └── app/           # Gradle 모듈. Spring Boot 앱
-    ├── application/
-    │   ├── port/in/       # UseCase 인터페이스 (EvaluateTransactionUseCase …)
-    │   ├── port/out/      # LoadSpendingProfilePort, PublishAlertPort …
-    │   └── service/       # UseCase 구현. 트랜잭션/멱등 경계는 여기서 정한다
-    ├── adapter/
-    │   ├── in/kafka, in/web
-    │   └── out/redis, out/persistence(Exposed), out/kafka
-    └── config/
+    └── com.gijun.fds.detection/
+        ├── application/
+        │   ├── dto/{command, query, result}
+        │   ├── handler/          # UseCase 구현. TransactionPort 로 트랜잭션·멱등 경계를 정한다
+        │   ├── port/in/          # UseCase 인터페이스 (EvaluateTransactionUseCase …)
+        │   └── port/out/{persistence, message, cache, client}
+        ├── infrastructure/
+        │   ├── adapter/in/{web, message}
+        │   ├── adapter/out/{persistence, message, cache, client}
+        │   └── config/
+        └── shared/               # 서비스 안 공통 (ErrorCode enum, GlobalExceptionHandler)
 ```
+
+세부 네이밍 규칙은 저장소 루트의 `CLAUDE.md`에 있다 (lab-server 컨벤션 승계).
 
 - `domain`을 **별도 Gradle 모듈**로 떼면 Spring 의존이 컴파일 단계에서 막힌다. 패키지 규칙(adapter→application→domain 방향)은 **Konsist 테스트**로 강제한다.
 - 공유 모듈은 둘이고, 섞지 않는다 (lab-server 규칙을 승계).

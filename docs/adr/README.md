@@ -11,5 +11,6 @@
 | [0007](0007-event-schema-format.md) | 이벤트 직렬화: String + JSON envelope | Accepted |
 | [0008](0008-homeserver-infra.md) | 홈서버 공유 인프라 사용 규칙 (포트 193xx, prefix, Pinpoint 첫 도입) | Accepted |
 | [0009](0009-kafka-client.md) | Kafka 클라이언트: spring-kafka, Reactor Kafka 미사용 (lab-server와 동일) | Accepted |
+| [0010](0010-redis-client.md) | Redis 접근: Redisson (+ Caffeine 로컬 캐시), Lua 스크립트 미사용 | Accepted |
 
 템플릿: 맥락 → 결정 → 대안 → 결과(트레이드오프)

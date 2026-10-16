@@ -4,6 +4,7 @@
 |---|---|---|
 | [architecture/overview.md](architecture/overview.md) | 시스템 전체 구조, 서비스 경계, 기술 스택, 공통 규약 | Draft |
 | [design/F001-amount-anomaly-detection.md](design/F001-amount-anomaly-detection.md) | 첫 기능: 평소 대비 이상 금액 탐지 및 알림 | Draft |
+| [plan/M0-bootstrap.md](plan/M0-bootstrap.md) | M0 체크리스트: 골격 · 플랫폼 · 기술 스파이크 | Ready |
 | [adr/](adr/) | 아키텍처 결정 기록 (ADR) | - |
 
 ## 역할 분담

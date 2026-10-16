@@ -1,0 +1,185 @@
+# M0. 저장소 골격 · 플랫폼 기동 · 기술 리스크 제거
+
+> 상태: Ready · 작성: 2026-10-16 · 관련: [overview §9](../architecture/overview.md#9-로드맵), ADR 0001 · 0003 · 0006 · 0007 · 0008 · 0009
+
+## 목표
+
+**M0이 끝나면 "도메인 코드만 쓰면 되는 상태"여야 한다.** M1부터는 빌드, 설정, 인프라, 라이브러리 호환 문제로 멈추지 않는 것이 목표다.
+그래서 M0의 절반은 골격 작성이고, 나머지 절반은 **스파이크(§6)로 ADR의 "M0에서 확인" 항목을 모두 닫는 일**이다.
+
+## 완료 기준 (DoD)
+
+- [ ] `./gradlew build`가 전체 모듈에서 통과한다 (빈 모듈 포함, Konsist 테스트 포함).
+- [ ] 홈서버에서 `discovery-server`, `config-server`, `api-gateway`, `hello-service`(스파이크용)가 떠 있고, 세 앱이 Eureka에 등록되어 있다.
+- [ ] `hello-service`가 Config Server에서 값을 읽고, Bus refresh로 재시작 없이 값이 바뀐다.
+- [ ] Pinpoint UI에서 `gateway → hello-service` HTTP trace와 `producer → consumer` Kafka trace가 보인다 (또는 ADR-0001을 개정했다).
+- [ ] §6 스파이크 S1~S6의 결과가 이 문서 §8에 기록되어 있고, 영향받는 ADR이 갱신되어 있다.
+- [ ] 스파이크용 코드(`hello-service` 등)는 삭제했거나 `spike/`로 격리해서 M1 코드와 섞이지 않는다.
+
+## 진행 순서
+
+```mermaid
+flowchart LR
+  A["0 인프라 사전 확인"] --> B["1 버전 확정"]
+  B --> C["2 Gradle 골격"]
+  C --> D["3 libs/shared"]
+  C --> E["4 libs/contracts"]
+  C --> F["5 platform 3종"]
+  D --> S2["S2 Exposed"]
+  D --> S3["S3 spring-kafka"]
+  F --> S4["S4 Config/Bus"]
+  F --> S1["S1 Pinpoint"]
+  S1 --> S5["S5 Kafka trace"]
+  S3 --> S5
+  F --> G["7 infra/deploy"]
+  G --> S6["S6 메모리 실측"]
+```
+
+3·4·5는 서로 독립이라 병렬로 진행할 수 있다. 스파이크는 각각의 선행 작업이 끝나는 대로 바로 돌린다.
+
+---
+
+## 0. 인프라 사전 확인 (코드 작성 전)
+
+| # | 확인 항목 | 방법 | 기록할 것 |
+|---|---|---|---|
+| 0-1 | Pinpoint **버전**, collector 주소/포트, **지원 JDK** | 홈서버 Pinpoint 컨테이너 이미지 태그 확인, 릴리스 노트 대조 | 버전, collector host:port, JDK 25 지원 여부 |
+| 0-2 | Kafka 브로커 수, `auto.create.topics.enable`, 기본 retention | `kafka-configs --describe --entity-type brokers` | RF 상한, 자동 생성 여부 |
+| 0-3 | Postgres에 `CREATEDB` 권한이 있는 계정 | lab의 `init-databases` 방식 그대로 | 사용할 계정 |
+| 0-4 | Redis `requirepass`, 다른 프로젝트의 key prefix와 겹치지 않는지 | `redis-cli --scan --pattern 'fds:*'`가 비어 있는지 | - |
+| 0-5 | N100 여유 메모리 | `free -m`, `docker stats --no-stream` | 현재 사용량, FDS에 쓸 수 있는 예산 |
+| 0-6 | 포트 193xx 대역이 비어 있는지 | `ss -tlnp \| grep ':193'` | - |
+
+> 0-1에서 JDK 25를 지원하지 않는 것이 확인되면, **골격을 만들기 전에** ADR-0001(JDK 21 vs Pinpoint 포기)부터 정한다. toolchain을 나중에 바꾸면 비용이 커진다.
+
+## 1. 버전 확정 → `gradle/libs.versions.toml`
+
+lab-server 값을 출발점으로 쓰고, **최신 patch를 확인해서 고정한다.** 확정 값은 이 표에 적는다.
+
+| 항목 | lab-server | FDS 목표 | 확정 | 메모 |
+|---|---|---|---|---|
+| Spring Boot | 4.0.0 | 4.1.x (최소 4.1.1) | ☐ | 4.2 GA(2026-11) 후 업그레이드 PR을 따로 |
+| Spring Cloud | 2025.1.0 | 2025.1.x 중 Boot 4.1 호환 라인 (2025.1.2+) | ☐ | 호환표: spring.io/projects/spring-cloud |
+| Kotlin | 2.3.0 | 2.3.x | ☐ | JVM_25 타깃 |
+| JDK toolchain | 25 | 25 (0-1 결과에 따라) | ☐ | `gradle-daemon-jvm.properties`도 같이 |
+| Gradle | 9.1 | JDK 25를 지원하는 9.x | ☐ | |
+| Exposed | 1.5.1 | 1.5.x | ☐ | core / r2dbc / json / java-time |
+| kotlinx-coroutines | 1.11.0 (BOM override) | Exposed 요구 버전 | ☐ | 루트에서 `kotlin-coroutines.version` override |
+| spring-kafka | Boot BOM | Boot BOM | - | 버전을 직접 지정하지 않는다 |
+| Ktor | - | 3.x 최신 | ☐ | M0에서는 convention plugin만 |
+| embedded-postgres | 2.2.2 | 동일 이상 | ☐ | |
+| Kotest / MockK / Konsist | - | 최신 | ☐ | |
+| Testcontainers | - | Boot BOM | - | Redis/Kafka 어댑터 테스트용 |
+| Pinpoint agent | - | collector와 같은 버전 | ☐ | |
+
+## 2. Gradle 골격
+
+- [ ] 루트 `settings.gradle.kts`: 모듈 include, `includeBuild("build-logic")`
+- [ ] `gradle/gradle-daemon-jvm.properties`: `toolchainVersion=25`
+- [ ] `gradle.properties`: configuration cache, parallel
+- [ ] `build-logic/` convention plugins
+  - [ ] `fds.kotlin`: toolchain 25, `-Xjsr305=strict`, JUnit Platform
+  - [ ] `fds.spring-service`: Boot + dependency-management + Spring Cloud BOM + coroutines override + Eureka/Config client
+  - [ ] `fds.domain`: 순수 Kotlin. **Spring 의존을 넣으면 빌드가 실패하게** 한다
+  - [ ] `fds.ktor-app`: Ktor server/client, application plugin
+  - [ ] `fds.testing`: Kotest, MockK, Konsist
+- [ ] 빈 모듈 생성 (디렉터리 + `build.gradle.kts`만)
+  ```
+  platform/{discovery-server, config-server, api-gateway}
+  services/{detection-service, alert-service}/{domain, app}
+  simulation/{fake-pg, traffic-bot}
+  libs/{shared, contracts}
+  ```
+- [ ] Konsist 규칙 (`libs/shared` testFixtures 또는 루트 테스트 모듈)
+  - `..domain..`은 `org.springframework`, `org.jetbrains.exposed`, `org.apache.kafka`를 import하지 않는다
+  - `..application..`은 `..infrastructure..`를 import하지 않는다
+  - `@KafkaListener`는 `..adapter.in.message..`에만, `KafkaTemplate`은 `..adapter.out.message..`에만 쓴다
+  - `@Transactional` 사용 금지 (ADR-0006)
+
+## 3. `libs/shared` (기술 공통, 도메인 지식 금지)
+
+lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는다.** 하나씩 이해하면서 다시 쓴다.
+
+- [ ] `TransactionPort` (`write { }` / `read { }`, 중첩되면 바깥 트랜잭션에 합류)
+- [ ] `ExposedDatabases.connect()`: 기동 시 메타데이터 warm-up, **재시도 1회 고정**
+- [ ] Exposed 헬퍼: `instant` 컬럼, `jsonbOf`
+- [ ] `ConstraintViolations.nameOf(e)`: 제약 이름으로 판별
+- [ ] `DomainException` sealed + 카테고리(400/401/403/404/409/423/503), `GlobalExceptionHandler`
+- [ ] `PersistenceConfig` 템플릿 (풀, `R2dbcDatabase`, `TransactionPort` 빈). 접속 정보 키는 `fds.db.*`
+- [ ] testFixtures `TestDatabase.migrated("<service>")`: embedded-postgres에 `infra/db/<service>/` 적용
+- [ ] 공통 Kafka 기반
+  - [ ] `ConcurrentKafkaListenerContainerFactory`: `AckMode.MANUAL`, concurrency는 설정값
+  - [ ] `DefaultErrorHandler` (지수 백오프) + `DeadLetterPublishingRecoverer` → `{topic}.DLT`
+  - [ ] "재시도 대상이 아닌 예외"(계약 위반) 분류
+  - [ ] `IdempotentEventProcessor` 자리 (processed_event 테이블 또는 Redis, 서비스가 선택)
+
+## 4. `libs/contracts` (서비스 간 약속만)
+
+- [ ] `FdsTopics`: `payment.authorized.v1`, `fds.alert.raised.v1`, `fds.alert.feedback.v1`, `sim.ground-truth.v1`, DLT 접미사 규칙
+- [ ] `EventEnvelope<T>`: `eventId`, `eventType`, `schemaVersion`, `occurredAt`, `producer`, `payload`
+- [ ] value class: `UserId`, `TxnId`, `Money(amount: Long, currency)` (음수 금지는 생성 시 검증)
+- [ ] `PaymentAuthorizedV1` 페이로드 (F001 §7.1). 나머지 페이로드는 M2/M3에서 추가한다
+- [ ] JSON 스냅샷 테스트 기반: 직렬화 결과를 파일로 고정하고, 필드를 삭제하거나 이름을 바꾸면 실패하게 한다 (ADR-0007)
+- [ ] Spring/Kafka 의존이 없는지 Konsist로 확인
+
+## 5. platform 3종
+
+| 앱 | 포트 | 체크 |
+|---|---|---|
+| `discovery-server` | 19300 | [ ] self-preservation 설정 검토(단일 노드) · [ ] 대시보드 접근 |
+| `config-server` | 19301 | [ ] git backend → 이 저장소 `config-repo/` (`search-paths`) · [ ] 암호화 키 설정, `{cipher}` 복호화 확인 · [ ] Eureka 등록 |
+| `api-gateway` | 19302 | [ ] Spring Cloud Gateway **Server WebFlux** · [ ] `lb://` 라우트 1개(hello-service) · [ ] 운영자 인증은 M3 이후 (지금은 내부망에서만 노출) |
+
+- [ ] `config-repo/application.yml` (공통): Eureka `defaultZone`, Kafka 직렬화/acks/idempotence, Redis, actuator 노출 범위, Bus
+- [ ] 서비스별 yml에는 **포트 / DB / group-id만** 둔다
+
+## 6. 스파이크 (기술 리스크 제거)
+
+각 스파이크는 **통과 기준이 명확해야 한다.** 실패해도 괜찮다. 실패하면 대안을 정하고 ADR을 갱신하는 것까지가 M0 범위다.
+
+| # | 검증 | 통과 기준 | 실패 시 |
+|---|---|---|---|
+| **S1** | Pinpoint agent + JDK 25 + WebFlux + coroutine | hello-service의 `suspend` 핸들러 요청이 Pinpoint call stack에 끊김 없이 보인다 | ADR-0001: JDK 21로 내리거나 Micrometer Tracing으로 간다 |
+| **S2** | Exposed 1.5 R2DBC + Boot 4.1 + coroutines override | ① 표 왕복 테스트 통과 ② 이벤트 루프에서 첫 쿼리 시 블로킹 경고가 없다 (BlockHound 또는 로그) ③ 트랜잭션 블록 예외 시 1회만 실행된다 | ADR-0006 재검토 |
+| **S3** | spring-kafka **`suspend` 리스너** + MANUAL ack | ① 2파티션 × 키 100개 × 각 50건 → **키별 순서 100% 유지** ② 처리 중 프로세스를 kill하면 미ack 레코드만 재수신 ③ `asyncAcks` 동작 확인 | 리스너 안 `runBlocking` 경계 방식으로 전환 (ADR-0009에 기록) |
+| **S4** | Config Server + Bus(Kafka) refresh | `config-repo`에서 `fds.rules.amount.k` 값 변경 → `busrefresh` → `@ConfigurationProperties` 값이 재시작 없이 바뀐다 | 재기동 방식으로 운영 (룰 hot-reload는 M5에서 다른 방식으로) |
+| **S5** | Kafka trace 전파 | producer와 consumer가 Pinpoint에서 한 trace로 이어진다 | `txnId` MDC 상관관계 로그만으로 운영 (overview §7) |
+| **S6** | N100 메모리 실측 | platform 3종 + hello-service 기동 후 RSS 측정, `mem_limit` 초안 확정 | ADR-0008 리스크 대응 (Gateway를 M3로 미루는 등) |
+
+> S3은 F001의 정합성(ADR-0005: userId 직렬 처리, F001 §8: 처리 후 ack)이 그대로 기대는 부분이다. **가장 꼼꼼하게** 본다.
+
+## 7. infra / deploy
+
+- [ ] `infra/init-databases.sql`: `fds_detection`, `fds_alert`, `fds_fakepg` (이미 있으면 건너뛰기)
+- [ ] `infra/db/README.md`: 적용 순서와 방법 (사람이 직접 적용)
+- [ ] `infra/db/<service>/V1__init.sql`: `processed_event` 베이스라인만 (도메인 표는 M1~M3)
+- [ ] `infra/kafka/create-topics.sh`: 토픽을 **명시적으로 생성** (자동 생성에 기대지 않는다)
+  - `payment.authorized.v1` 파티션 12, `fds.alert.raised.v1` 6, `fds.alert.feedback.v1` 3, `sim.ground-truth.v1` 6, 각 `.DLT`
+  - RF = 0-2 결과, retention 7d
+- [ ] `infra/compose.yaml`: 로컬 개발용 (Postgres/Redis/Kafka). 운영 인프라를 띄우는 용도가 아니다
+- [ ] 공용 `Dockerfile`: multi-stage, `ARG MODULE`, BuildKit Gradle 캐시, **Pinpoint agent 포함**(버전 고정, `-javaagent`, `applicationName`/`agentId`는 env)
+- [ ] `deploy/docker-compose.yml`: `fds-net` + `infra-net`(external), 서비스별 `mem_limit`, 호스트 노출은 gateway만
+- [ ] `.env.example`, `deploy/.env.example`: 자격증명 키만 적는다. fallback 기본값을 두지 않는다
+
+## 8. 스파이크 결과 기록
+
+| # | 결과 | 날짜 | 반영한 ADR |
+|---|---|---|---|
+| S1 | | | |
+| S2 | | | |
+| S3 | | | |
+| S4 | | | |
+| S5 | | | |
+| S6 | | | |
+
+## 9. 문서·규칙 (Claude 담당)
+
+- [ ] 프로젝트 `CLAUDE.md` 작성: 코드 규칙(헥사고날 패키지, 네이밍, `TransactionPort`, Kafka 규칙)을 lab-server 형식으로. 골격 PR이 머지된 뒤 실제 구조에 맞춰 쓴다
+- [ ] §8 결과를 받아 ADR 0001/0006/0008/0009 개정
+- [ ] 골격 PR 리뷰: Konsist 규칙, convention plugin 중복, 시크릿 누출 확인
+
+## M0에서 하지 않는 것
+
+- 도메인 모델, 룰, 테이블 (M1~M2)
+- fake-pg와 traffic-bot의 실제 기능 (M1). M0에서는 Ktor convention plugin으로 빈 앱이 빌드되는지까지만 본다
+- 운영자 인증, 알림 adapter

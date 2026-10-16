@@ -18,7 +18,8 @@
 | `docs/design/F001-amount-anomaly-detection.md` | 금액 이상 탐지: 룰, 데이터, 이벤트 계약, 장애 시 동작 |
 | `docs/adr/` | 되돌리기 어려운 결정 (스택, 경계, 데이터 소유, 메시지 계약) |
 | `docs/plan/` | 마일스톤 체크리스트 |
-| **`docs/conventions/code-convention.md`** | **코드 컨벤션 정본**: 포매팅(ktlint), 네이밍, 레이어별 규칙, 코루틴, 예외, 로깅, 테스트(Kotest) |
+| **`docs/conventions/naming-convention.md`** | **네이밍 정본 + 도메인 용어집**: 코드, Gradle, DB, 토픽, Redis 키, API, 설정, 지표, ID 형식 |
+| **`docs/conventions/code-convention.md`** | **코드 컨벤션 정본**: 포매팅(ktlint), 레이어별 규칙, 코루틴, 예외, 로깅, 테스트(Kotest) |
 
 컨벤션과 인프라는 sibling 프로젝트 **`../lab-server`** 를 승계한다. 이 파일에 없는 코드 규칙은 lab-server `CLAUDE.md`를 따르되,
 **도메인 지식(게임 규칙, SAGA 흐름)은 가져오지 않는다.**
@@ -26,7 +27,7 @@
 - Kotlin 2.3 / JDK 25 / Spring Boot 4.1 / Spring Cloud 2025.1 (Eureka, Config, Gateway)
 - 웹 계층: **Spring WebFlux**. 코드는 Reactor 체인 대신 **코루틴(`suspend`)** 으로 쓴다
 - 영속성: **Exposed DSL(R2DBC)** + PostgreSQL (홈서버 공유 인스턴스, DB-per-service)
-- 메시징: **`spring-kafka`** (Reactor Kafka 미사용) · 캐시/상태: Redis · APM: Pinpoint
+- 메시징: **`spring-kafka`** (Reactor Kafka 미사용) · 캐시/상태: Redis(**Redisson**, Lua 미사용) + Caffeine(로컬) · APM: Pinpoint
 - 시뮬레이션: **Ktor** (`traffic-bot`, `fake-pg`)
 
 ## 누가 무엇을 만드는가
@@ -54,17 +55,17 @@
 
 1. **평가 대상 거래가 자기 baseline을 오염시키면 안 된다.** 프로필 읽기 → 평가 → 갱신은 detection-service 한 곳에서,
    **`userId` 파티션 단위로 직렬** 처리한다 (ADR-0005). 프로필을 갱신하는 consumer를 따로 만들지 않는다.
-2. **처리 순서를 고정한다**: 멱등 체크 → 평가 → evaluation 기록 → 알림 발행(**ack 대기**) → 프로필 Lua 갱신 + processed 마킹 → offset ack.
+2. **처리 순서를 고정한다**: 멱등 체크 → 평가 → evaluation 기록 → 알림 발행(**ack 대기**) → 프로필 갱신 + processed 마킹(Redisson 원자 배치) → offset ack.
    프로필 갱신이 알림 발행보다 앞서면 "프로필은 반영됐는데 알림은 유실"되는 구간이 생긴다 (F001 §8).
 3. **이상 판정된 거래는 baseline에서 뺀다** (PENDING). 운영자가 `LEGIT`으로 판정한 거래만 다시 넣는다.
 4. **`alertId`는 결정적으로 만든다** (`txnId` + `ruleSetVersion`). 재처리로 생긴 중복은 alert-service의 UNIQUE 제약이 흡수한다.
 5. **장애 시 fail-open하지 않는다.** Redis/DB가 죽으면 평가를 건너뛰지 말고 재시도하거나 컨테이너를 pause한다. 지연은 허용하지만 누락은 허용하지 않는다.
-6. **판정 함수는 순수 함수다**: `evaluate(txn, profileSnapshot, ruleSet) → Decision`. I/O, 시계, 난수를 직접 부르지 않는다.
-7. **FDS 서비스는 `sim.ground-truth.v1`을 절대 구독하지 않는다.** 정답이 새면 품질 측정이 무의미해진다.
+6. **판정 함수는 순수 함수다**: `evaluate(txn, profileSnapshot, ruleSet) → EvaluationModel`. I/O, 시계, 난수를 직접 부르지 않는다.
+7. **FDS 서비스는 `sim.ground-truth.recorded.v1`을 절대 구독하지 않는다.** 정답이 새면 품질 측정이 무의미해진다.
 
 ## Kafka 규칙 (spring-kafka)
 
-- 토픽 이름은 `{도메인}.{이벤트}.v{N}`이고 상수는 `libs/contracts`의 `FdsTopics`에 있다. 계약 없이 리스너부터 만들지 않는다.
+- 토픽 이름은 `<context>.<subject>.<event>.v<N>`이고(naming §5) 상수는 `libs/contracts`의 `FdsTopics`에 있다. 계약 없이 리스너부터 만들지 않는다.
 - 메시지 key와 value는 `String`, value는 JSON envelope(`eventId`, `eventType`, `schemaVersion`, `occurredAt`, `producer`, `payload`)다.
   호환 규칙: 필드 추가만 허용한다. 삭제나 의미 변경은 `v{N+1}` 토픽으로 한다 (ADR-0007).
 - **직렬화·acks·idempotence 설정은 `config-repo/application.yml` 한 곳에만 둔다.** 서비스 yml에는 group-id만 둔다.
@@ -101,7 +102,10 @@ DB 접근은 **Exposed DSL 하나**로 한다. 리포지토리 인터페이스, 
 - **시각은 UTC `Instant`.** 탐지 윈도우는 처리 시각이 아니라 **이벤트 시각(`approvedAt`)** 기준이다.
 - 도메인이 "현재 시각"이 필요하면 `Clock`을 주입받는다. `Instant.now()`를 도메인에서 직접 부르지 않는다.
 - 룰 임계값은 코드에 상수로 박지 않는다. Config(`fds.rules.*`)에서 받고, 모든 판정에 `ruleSetVersion`을 남긴다.
-- Redis 키는 `fds:{userId}:...` 형식이다 (hash tag로 같은 슬롯). 여러 키를 함께 갱신할 때는 Lua 한 번으로 한다.
+- Redis 키는 `fds:<svc>:<entity>:{<id>}[:<part>]` 형식이다 (`{…}`는 hash tag라 같은 사용자 키가 같은 슬롯에 들어간다). 
+- **Redis는 Redisson으로만 접근한다. Lua 스크립트는 쓰지 않는다** (ADR-0010). 여러 키를 함께 바꿀 때는 `RBatch` + `IN_MEMORY_ATOMIC`을 쓴다.
+- **Caffeine은 로컬 캐시 전용이다.** 지출 프로필, 멱등 이력, cooldown처럼 정합성이 필요한 상태에는 쓰지 않는다 (룰셋 스냅샷 같은 읽기 위주 데이터에만).
+- **이름을 새로 지을 때는 먼저 `naming-convention.md` §1 용어집을 본다.** 용어집에 없는 개념이면 용어집에 먼저 추가한다 (예: 사용자는 `User`이고 `Customer`/`Member`는 쓰지 않는다).
 
 ## 공유 모듈 두 개: `shared`와 `contracts`를 섞지 않는다
 
@@ -144,7 +148,7 @@ fds-service/
 | `api-gateway` | 19302 | - | 운영자 API 진입점 |
 | `detection-service` | 19310 | `fds_detection` + Redis | 거래 평가, **지출 프로필 소유** |
 | `alert-service` | 19312 | `fds_alert` | 알림 케이스, 중복 억제, 발송(outbox), 운영자 피드백 |
-| `fake-pg` | 19320 | `fds_fakepg` | 가짜 결제 승인, `payment.authorized.v1` 발행 |
+| `fake-pg` | 19320 | `fds_fakepg` | 가짜 결제 승인, `payment.transaction.authorized.v1` 발행 |
 | `traffic-bot` | 19322 | - | 가상 사용자·거래 생성, 이상 시나리오 주입, 정답 발행 |
 
 - **서비스를 쉽게 늘리지 않는다.** N100 홈서버라 JVM 하나가 곧 메모리 예산이다. 새 기능은 먼저 기존 서비스 중 어디에 속하는지 본다.
@@ -187,10 +191,10 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 
 ## Ktor 시뮬레이션 규칙 (`simulation/*`)
 
-- 봇은 **자기가 심은 이상 거래의 정답**을 `sim.ground-truth.v1`에 발행한다. 시나리오 이름은 F001 §9 표를 따른다.
+- 봇은 **자기가 심은 이상 거래의 정답**을 `sim.ground-truth.recorded.v1`에 발행한다. 시나리오 이름은 F001 §9 표를 따른다.
 - 봇의 금액 분포는 페르소나별 log-normal이다. 시나리오와 rate는 제어 API로 바꿀 수 있게 한다.
 - 봇의 시간·난수는 seed를 줄 수 있게 만든다. 같은 seed면 같은 거래열이 나와야 품질 리포트를 재현할 수 있다.
-- `fake-pg`는 승인 후 `payment.authorized.v1`을 발행한다(key = `userId`, idempotent producer). 지연·실패 주입 옵션을 둔다.
+- `fake-pg`는 승인 후 `payment.transaction.authorized.v1`을 발행한다(key = `userId`, idempotent producer). 지연·실패 주입 옵션을 둔다.
 
 ## 인프라 (홈서버 공유, ADR-0008)
 

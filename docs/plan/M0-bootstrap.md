@@ -13,7 +13,7 @@
 - [ ] 홈서버에서 `discovery-server`, `config-server`, `api-gateway`, `hello-service`(스파이크용)가 떠 있고, 세 앱이 Eureka에 등록되어 있다.
 - [ ] `hello-service`가 Config Server에서 값을 읽고, Bus refresh로 재시작 없이 값이 바뀐다.
 - [ ] Pinpoint UI에서 `gateway → hello-service` HTTP trace와 `producer → consumer` Kafka trace가 보인다 (또는 ADR-0001을 개정했다).
-- [ ] §6 스파이크 S1~S6의 결과가 이 문서 §8에 기록되어 있고, 영향받는 ADR이 갱신되어 있다.
+- [ ] §6 스파이크 S1~S7의 결과가 이 문서 §8에 기록되어 있고, 영향받는 ADR이 갱신되어 있다.
 - [ ] 스파이크용 코드(`hello-service` 등)는 삭제했거나 `spike/`로 격리해서 M1 코드와 섞이지 않는다.
 
 ## 진행 순서
@@ -81,6 +81,8 @@ lab-server 값을 출발점으로 쓰고, **최신 patch를 확인해서 고정�
 | spring-kafka | Boot BOM | Boot BOM | - | 버전을 직접 지정하지 않는다 |
 | Ktor | - | 3.x 최신 | ☐ | M0에서는 convention plugin만 |
 | embedded-postgres | 2.2.2 | 동일 이상 | ☐ | |
+| Redisson | 4.6.1 (`-data-40` 교체) | 4.x 최신 (`-data-41` 기본값) | ☐ | ADR-0010 |
+| Caffeine | - | Boot BOM | - | 로컬 캐시 전용 |
 | Kotest / MockK / Konsist | - | 최신 | ☐ | |
 | Testcontainers | - | Boot BOM | - | Redis/Kafka 어댑터 테스트용 |
 | Pinpoint agent | - | collector와 같은 버전 | ☐ | |
@@ -133,10 +135,10 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 
 ## 4. `libs/contracts` (서비스 간 약속만)
 
-- [ ] `FdsTopics`: `payment.authorized.v1`, `fds.alert.raised.v1`, `fds.alert.feedback.v1`, `sim.ground-truth.v1`, DLT 접미사 규칙
+- [ ] `FdsTopics`: `payment.transaction.authorized.v1`, `fds.alert.raised.v1`, `fds.alert-case.labeled.v1`, `sim.ground-truth.recorded.v1`, DLT 접미사 규칙
 - [ ] `EventEnvelope<T>`: `eventId`, `eventType`, `schemaVersion`, `occurredAt`, `producer`, `payload`
 - [ ] value class: `UserId`, `TxnId`, `Money(amount: Long, currency)` (음수 금지는 생성 시 검증)
-- [ ] `PaymentAuthorizedV1` 페이로드 (F001 §7.1). 나머지 페이로드는 M2/M3에서 추가한다
+- [ ] `TransactionAuthorizedV1` 페이로드 (F001 §7.1). 나머지 페이로드는 M2/M3에서 추가한다
 - [ ] JSON 스냅샷 테스트 기반: 직렬화 결과를 파일로 고정하고, 필드를 삭제하거나 이름을 바꾸면 실패하게 한다 (ADR-0007)
 - [ ] Spring/Kafka 의존이 없는지 Konsist로 확인
 
@@ -163,6 +165,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 | **S4** | Config Server + Bus(Kafka) refresh | `config-repo`에서 `fds.rules.amount.k` 값 변경 → `busrefresh` → `@ConfigurationProperties` 값이 재시작 없이 바뀐다 | 재기동 방식으로 운영 (룰 hot-reload는 M5에서 다른 방식으로) |
 | **S5** | Kafka trace 전파 | producer와 consumer가 Pinpoint에서 한 trace로 이어진다 | `txnId` MDC 상관관계 로그만으로 운영 (overview §7) |
 | **S6** | N100 메모리 실측 | platform 3종 + hello-service 기동 후 RSS 측정, `mem_limit` 초안 확정 | ADR-0008 리스크 대응 (Gateway를 M3로 미루는 등) |
+| **S7** | Redisson + Boot 4.1 + 코루틴 | ① `RBatch(IN_MEMORY_ATOMIC)`로 ZSET·HASH 4개 명령 실행 중 강제로 실패시키면 **아무것도 반영되지 않는다** ② async API를 `await()`로 써도 이벤트 루프 블로킹 경고가 없다 ③ 사용자 1만 명 프로필 갱신 p99 측정 | ADR-0010 재검토 (예: 키 하나에 직렬화한 프로필을 `RBucket`으로 통째로 저장) |
 
 > S3은 F001의 정합성(ADR-0005: userId 직렬 처리, F001 §8: 처리 후 ack)이 그대로 기대는 부분이다. **가장 꼼꼼하게** 본다.
 
@@ -173,7 +176,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [ ] `infra/db/README.md`: 적용 순서와 방법 (사람이 직접 적용)
 - [ ] `infra/db/<service>/V1__init.sql`: `processed_event` 베이스라인만 (도메인 표는 M1~M3)
 - [ ] `infra/kafka/create-topics.sh`: 토픽을 **명시적으로 생성** (자동 생성에 기대지 않는다)
-  - `payment.authorized.v1` 파티션 12, `fds.alert.raised.v1` 6, `fds.alert.feedback.v1` 3, `sim.ground-truth.v1` 6, 각 `.DLT`
+  - `payment.transaction.authorized.v1` 파티션 12, `fds.alert.raised.v1` 6, `fds.alert-case.labeled.v1` 3, `sim.ground-truth.recorded.v1` 6, 각 `.DLT`
   - RF = 1 (브로커 1대), retention 7d
   - **어떤 앱보다 먼저 실행한다.** 자동 생성으로 파티션 1개짜리가 이미 생겼다면 지우고 다시 만든다 (파티션 수를 나중에 늘리면 키 순서가 깨진다)
   - 스크립트는 멱등으로 만든다 (`--if-not-exists`) + 마지막에 `--describe`로 파티션 수를 출력한다
@@ -192,6 +195,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 | S4 | | | |
 | S5 | | | |
 | S6 | | | |
+| S7 | | | |
 
 ## 9. 문서·규칙 (Claude 담당)
 

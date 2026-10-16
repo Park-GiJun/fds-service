@@ -49,9 +49,9 @@ sequenceDiagram
 
   BOT->>PG: POST /v1/payments
   PG-->>BOT: 200 APPROVED (txnId)
-  PG->>K: payment.authorized.v1 (key=userId)
+  PG->>K: payment.transaction.authorized.v1 (key=userId)
   K->>DET: consume (partition = hash(userId))
-  DET->>R: 멱등 체크 fds:{u}:processed (txnId)
+  DET->>R: 멱등 체크 fds:detection:profile:{u}:processed (txnId)
   alt 이미 처리됨
     DET->>K: offset commit (skip)
   else 처음
@@ -61,7 +61,7 @@ sequenceDiagram
     opt 이상 판정
       DET->>K: fds.alert.raised.v1 (alertId 결정적) — ack 대기
     end
-    DET->>R: Lua: 프로필 반영 + processed 마킹 (원자)
+    DET->>R: 프로필 반영 + processed 마킹 (Redisson RBatch 원자 모드)
     DET->>K: offset commit
   end
   K->>ALR: consume
@@ -95,8 +95,8 @@ t1: detection-service가 같은 거래를 평가 → ratio = 1.0 → 탐지 실�
 |---|---|
 | 정상 판정 | 포함 |
 | 이상 판정, 피드백 대기 (PENDING) | **제외** |
-| 운영자가 `LEGIT` 판정 | 그때 포함 (feedback 이벤트로 반영) |
-| 운영자가 `FRAUD` 판정 | 계속 제외 |
+| 운영자가 `LEGIT` 레이블 | 그때 포함 (`fds.alert-case.labeled.v1`로 반영) |
+| 운영자가 `FRAUD` 레이블 | 계속 제외 |
 
 트레이드오프: 아무도 검토하지 않은 정상 고액 결제(가전 구매 등)가 계속 제외되면, 비슷한 금액에서 반복 오탐이 난다. Phase 1은 이 리스크를 감수한다. 자동 승격 정책(N일 무응답 시 포함)은 M5에서 다시 본다.
 
@@ -144,7 +144,7 @@ Redis 장애 시 fail-open(평가 생략)하지 않는다. 파티션을 pause하
 | `LOW` | R-AMT-003만 hit |
 | (알림 없음) | hit 없음 |
 
-판정 함수는 **순수 함수**로 만든다: `evaluate(txn, profileSnapshot, ruleSet) → Decision`.
+판정 함수는 **순수 함수**로 만든다: `evaluate(txn, profileSnapshot, ruleSet) → EvaluationModel`.
 I/O가 없어서 property-based 테스트와 과거 데이터 replay를 할 수 있다.
 
 ### 5.4 계산 예시 (문제 정의의 케이스)
@@ -179,76 +179,113 @@ I/O가 없어서 property-based 테스트와 과거 데이터 replay를 할 수 
 
 ### 6.1 Redis (detection-service 소유)
 
-키에는 hash tag `{userId}`를 붙인다. 지금은 단일 노드지만, Redis Cluster로 옮겨도 Lua 스크립트가 같은 슬롯에서 돌게 하려는 것이다.
+Redis 접근은 **Redisson**으로만 하고 Lua 스크립트는 쓰지 않는다 ([ADR-0010](../adr/0010-redis-client.md)). 키에는 hash tag `{userId}`를 붙인다. 지금은 단일 노드지만, Redis Cluster로 옮겨도 원자 배치(`MULTI/EXEC`)가 같은 슬롯에서 성립하게 하려는 것이다. 키 이름은 [naming §6](../conventions/naming-convention.md#6-redis)을 따른다.
 
 | Key | Type | 내용 | TTL |
 |---|---|---|---|
-| `fds:{u}:amounts` | ZSET | score = approvedAt(epoch ms), member = `txnId:amount` — baseline 포함 거래만 | 마지막 갱신 + 100d |
-| `fds:{u}:pending` | HASH | txnId → `amount:approvedAt` (피드백 대기, 제외 거래) | 30d |
-| `fds:{u}:processed` | ZSET | score = 처리 시각, member = txnId — 멱등 체크 | 7d 지난 항목은 갱신 시 정리 |
+| `fds:detection:profile:{u}:amounts` | ZSET | score = approvedAt(epoch ms), member = `txnId:amount` — baseline 포함 거래만 | 마지막 갱신 + 100d |
+| `fds:detection:profile:{u}:pending` | HASH | txnId → `amount:approvedAt` (피드백 대기, 제외 거래) | 30d |
+| `fds:detection:profile:{u}:processed` | ZSET | score = 처리 시각, member = txnId — 멱등 체크 | 7d 지난 항목은 갱신 시 정리 |
 
-- 갱신은 Lua 1회로 한다: ① 윈도우 밖 제거(`ZREMRANGEBYSCORE`) ② 상한 `MAX_SAMPLES=500` 초과분 제거 ③ 정상이면 `amounts`, 이상이면 `pending`에 추가 ④ `processed` 마킹.
+- 갱신은 **Redisson `RBatch`(`IN_MEMORY_ATOMIC`) 1회**로 한다: ① 윈도우 밖 제거(`removeRangeByScore`) ② 상한 `MAX_SAMPLES=500` 초과분 제거(`removeRangeByRank`, 개수는 snapshot으로 미리 계산) ③ 정상이면 `amounts`, 이상이면 `pending`에 추가 ④ `processed` 마킹. 전부 반영되거나 전부 반영되지 않는다.
+- snapshot 읽기와 갱신은 한 트랜잭션이 아니다. 같은 사용자는 파티션 단위로 한 consumer가 직렬 처리하므로(ADR-0005) 그 사이에 다른 쓰기가 끼어들지 않는다.
 - 통계(median/MAD/max)는 snapshot을 읽어 **애플리케이션에서** 계산한다. 표본이 500개 이하라 비용이 작고, 정확하고, 디버깅하기 쉽다.
 - **용량 추정**: 사용자당 최대 500 × 약 40B ≈ 20KB. 봇 사용자 1만 명이면 최대 약 200MB. 사용자 수를 크게 늘릴 때는 고정 크기 log-bucket histogram으로 바꾸는 안을 검토한다 (ADR 후보).
 - **Redis 유실 시 복구**: `evaluation` 테이블에서 최근 90일 정상 거래로 프로필을 재구성하는 배치를 둔다 (M5). 그래서 evaluation 기록이 *모든 거래*를 저장해야 한다.
 
 ### 6.2 PostgreSQL `fds_detection`
 
+표·컬럼·제약 이름은 [naming-convention §4](../conventions/naming-convention.md#4-데이터베이스-postgresql)를 따른다.
+
 ```sql
 CREATE TABLE evaluation (
-  txn_id            VARCHAR(64)  PRIMARY KEY,
+  txn_id            VARCHAR(64)  NOT NULL,
   user_id           VARCHAR(64)  NOT NULL,
   amount            BIGINT       NOT NULL,
   currency          CHAR(3)      NOT NULL,
   approved_at       TIMESTAMPTZ  NOT NULL,
   evaluated_at      TIMESTAMPTZ  NOT NULL,
-  decision          VARCHAR(16)  NOT NULL,   -- PASS | ALERT | SKIPPED_*
-  severity          VARCHAR(8),
-  hit_rules         VARCHAR(64)[] NOT NULL DEFAULT '{}',
-  rule_set_version  INT          NOT NULL,
+  decision          VARCHAR(32)  NOT NULL,   -- PASS | ALERT | SKIPPED_*
+  severity          VARCHAR(32),             -- LOW | MEDIUM | HIGH (ALERT일 때만)
+  hit_rules         JSONB        NOT NULL DEFAULT '[]'::jsonb,
+  rule_set_version  INTEGER      NOT NULL,
   baseline_snapshot JSONB        NOT NULL,   -- n, spanDays, max, p95, medLn, madLn, ratio, z
-  baseline_state    VARCHAR(16)  NOT NULL    -- INCLUDED | PENDING | EXCLUDED
+  baseline_state    VARCHAR(32)  NOT NULL,   -- INCLUDED | PENDING | EXCLUDED
+  created_at        TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  modified_at       TIMESTAMPTZ  NOT NULL DEFAULT now(),
+
+  -- 파티션 표는 PK에 파티션 키가 들어가야 한다. 같은 거래의 approved_at은 항상 같으므로 이 키로 멱등이 성립한다.
+  PRIMARY KEY (txn_id, approved_at),
+  CONSTRAINT chk_evaluation_amount_positive CHECK (amount > 0)
 ) PARTITION BY RANGE (approved_at);           -- 월 단위 파티션, 보존 13개월
-CREATE INDEX ON evaluation (user_id, approved_at DESC);
+
+CREATE INDEX idx_evaluation_user_approved_at ON evaluation (user_id, approved_at DESC);
 ```
+
+> **설계 수정 (2026-10-16)**: 초안은 `txn_id PRIMARY KEY` + `PARTITION BY RANGE (approved_at)`이었는데, PostgreSQL은 파티션 표의 PK·UNIQUE에 파티션 키가 없으면 **표 생성 자체를 거부**한다. 그래서 PK를 `(txn_id, approved_at)`로 바꿨다.
+> upsert는 `ON CONFLICT (txn_id, approved_at)`로 한다. 월 파티션은 미리 만들어 둔다 (다음 달 파티션 생성 작업을 M5 운영 항목으로 둔다).
 
 모든 거래를 남기는 이유는 세 가지다: ① 오탐/미탐 분석 ② 임계값을 바꿨을 때 과거 데이터로 replay ③ Redis 재구성.
 
 ### 6.3 PostgreSQL `fds_alert`
 
+lab 규칙대로 모든 표는 `id BIGSERIAL`을 PK로 두고, 자연 키(`alert_id`, `case_id`)는 `UNIQUE`로 건다.
+
 ```sql
 CREATE TABLE alert_case (
-  case_id        UUID PRIMARY KEY,
-  user_id        VARCHAR(64) NOT NULL,
-  status         VARCHAR(16) NOT NULL,     -- OPEN | CONFIRMED_FRAUD | LEGIT | AUTO_CLOSED
-  severity       VARCHAR(8)  NOT NULL,     -- 병합된 알림 중 최대
-  opened_at      TIMESTAMPTZ NOT NULL,
-  last_alert_at  TIMESTAMPTZ NOT NULL,
-  version        BIGINT      NOT NULL      -- optimistic lock
+  id             BIGSERIAL    PRIMARY KEY,
+  case_id        UUID         NOT NULL,
+  user_id        VARCHAR(64)  NOT NULL,
+  status         VARCHAR(32)  NOT NULL,     -- OPEN | CLOSED | AUTO_CLOSED
+  label          VARCHAR(32),               -- FRAUD | LEGIT (CLOSED일 때만)
+  severity       VARCHAR(32)  NOT NULL,     -- 병합된 알림 중 최대
+  opened_at      TIMESTAMPTZ  NOT NULL,
+  last_alert_at  TIMESTAMPTZ  NOT NULL,
+  labeled_at     TIMESTAMPTZ,
+  labeled_by     VARCHAR(64),
+  version        BIGINT       NOT NULL DEFAULT 0,   -- optimistic lock
+  created_at     TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  modified_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
+
+  CONSTRAINT uq_alert_case_case_id UNIQUE (case_id),
+  CONSTRAINT chk_alert_case_label_when_closed CHECK ((status = 'CLOSED') = (label IS NOT NULL))
 );
+CREATE INDEX idx_alert_case_user_status ON alert_case (user_id, status);
+
 CREATE TABLE alert (
-  alert_id   UUID PRIMARY KEY,             -- 멱등 키 (결정적)
-  case_id    UUID NOT NULL REFERENCES alert_case,
-  txn_id     VARCHAR(64) NOT NULL,
-  payload    JSONB NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL
+  id          BIGSERIAL    PRIMARY KEY,
+  alert_id    UUID         NOT NULL,      -- 멱등 키 (결정적, UUIDv5)
+  case_id     UUID         NOT NULL,
+  txn_id      VARCHAR(64)  NOT NULL,
+  payload     JSONB        NOT NULL,
+  created_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
+
+  CONSTRAINT uq_alert_alert_id UNIQUE (alert_id),
+  CONSTRAINT fk_alert_alert_case FOREIGN KEY (case_id) REFERENCES alert_case (case_id)
 );
+CREATE INDEX idx_alert_case_id ON alert (case_id);
+
 CREATE TABLE notification_outbox (
-  id           BIGSERIAL PRIMARY KEY,
-  case_id      UUID NOT NULL,
-  channel      VARCHAR(32) NOT NULL,       -- adapter 식별자
-  payload      JSONB NOT NULL,
-  status       VARCHAR(16) NOT NULL,       -- PENDING | SENT | FAILED
-  attempts     INT NOT NULL DEFAULT 0,
-  next_try_at  TIMESTAMPTZ NOT NULL
+  id           BIGSERIAL    PRIMARY KEY,
+  case_id      UUID         NOT NULL,
+  channel      VARCHAR(32)  NOT NULL,     -- adapter 식별자
+  payload      JSONB        NOT NULL,
+  status       VARCHAR(32)  NOT NULL,     -- PENDING | SENT | FAILED
+  attempts     INTEGER      NOT NULL DEFAULT 0,
+  next_try_at  TIMESTAMPTZ  NOT NULL,
+  created_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  modified_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
+CREATE INDEX idx_notification_outbox_status_next_try_at ON notification_outbox (status, next_try_at);
 ```
+
+> **설계 수정 (2026-10-16)**: 케이스 상태와 레이블을 분리했다. 초안의 `status = CONFIRMED_FRAUD | LEGIT`는 "닫혔는가"와 "정답이 무엇인가"를 한 컬럼에 섞어서, 용어집의 레이블(`FRAUD`/`LEGIT`)과 이름이 어긋났다.
 
 ## 7. 이벤트 계약
 
 공통 envelope는 [overview §6](../architecture/overview.md#6-메시징-규약)을 따른다.
 
-### 7.1 `payment.authorized.v1` (producer: fake-pg, key: userId)
+### 7.1 `payment.transaction.authorized.v1` (producer: fake-pg, key: userId)
 ```json
 {
   "txnId": "pg_01J…", "userId": "u_000123", "cardMasked": "****-****-****-1234",
@@ -270,21 +307,21 @@ CREATE TABLE notification_outbox (
 ```
 `alertId`를 결정적으로 만드는 이유: detection-service가 재처리하면 같은 알림이 다시 발행될 수 있다(§8). 이 중복을 alert-service가 UNIQUE 제약 하나로 흡수한다.
 
-### 7.3 `fds.alert.feedback.v1` (producer: alert-service, key: userId)
-`{ "caseId", "userId", "txnIds": [...], "label": "FRAUD | LEGIT", "decidedBy", "decidedAt" }`
+### 7.3 `fds.alert-case.labeled.v1` (producer: alert-service, key: userId)
+`{ "caseId", "userId", "txnIds": [...], "label": "FRAUD | LEGIT", "labeledBy", "labeledAt" }`
 
-### 7.4 `sim.ground-truth.v1` (producer: traffic-bot, key: userId)
+### 7.4 `sim.ground-truth.recorded.v1` (producer: traffic-bot, key: userId)
 `{ "txnId", "scenario": "SPIKE_10X | NORMAL | DRIFT | COLD_LARGE | LEGIT_BIG_PURCHASE", "expectedAnomaly": true }`
 FDS 서비스는 **이 토픽을 절대 구독하지 않는다** (정답 유출 방지). 품질 리포트 작업만 읽는다.
 
 ## 8. 신뢰성: 장애 지점별 동작 (detection-service)
 
-처리 순서: ① 멱등 체크 → ② 평가 → ③ evaluation insert → ④ 알림 발행(ack 대기) → ⑤ Redis Lua 갱신 + processed → ⑥ offset commit
+처리 순서: ① 멱등 체크 → ② 평가 → ③ evaluation insert → ④ 알림 발행(ack 대기) → ⑤ Redis 원자 배치 갱신(Redisson) + processed → ⑥ offset commit
 
 | 실패 지점 | 결과 | 안전한 이유 |
 |---|---|---|
 | ③ 전 | 재소비 → 처음부터 | 부수효과 없음 |
-| ③ 후 ④ 전 | 재소비 → evaluation upsert, 재평가 | `txn_id` PK, `ON CONFLICT DO UPDATE` |
+| ③ 후 ④ 전 | 재소비 → evaluation upsert, 재평가 | PK `(txn_id, approved_at)`, `ON CONFLICT DO UPDATE` |
 | ④ 후 ⑤ 전 | 재소비 → 프로필 그대로 → **같은 판정** → 같은 alertId 재발행 | alert-service UNIQUE로 흡수 |
 | ⑤ 후 ⑥ 전 | 재소비 → processed hit → skip | 알림은 이미 ④에서 나감 |
 
@@ -322,7 +359,7 @@ ruleSetVersion이 재처리 중간에 바뀌는 경우: alertId가 달라져 중
 |---|---|---|
 | Domain | `evaluate()` 경계값, 엣지 케이스, 불변식(금액이 커지면 심각도가 떨어지지 않음) | Kotest + property-based |
 | Application | UseCase 처리 순서 (④가 ⑤보다 먼저인지) — port fake로 검증 | MockK / in-memory fake |
-| Adapter | Exposed 표 왕복(`<Agg>TableTest`) / Redis Lua 원자성, Kafka 직렬화 | embedded-postgres / Testcontainers |
+| Adapter | Exposed 표 왕복(`<Agg>TableTest`) / Redisson 원자 배치(중간 실패 시 미반영), Kafka 직렬화 | embedded-postgres / Testcontainers |
 | Contract | 이벤트 JSON 스키마 하위 호환성 | `libs/contracts` 스냅샷 테스트 |
 | Architecture | domain → Spring 의존 금지, adapter 방향 | Konsist |
 | E2E | 봇 시나리오 → 알림 | 홈서버 스테이징 + §9 리포트 |

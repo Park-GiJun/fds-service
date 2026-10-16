@@ -8,7 +8,7 @@
 
 ## 결정
 - `traffic-bot`: Ktor server(제어 API) + Ktor client + 코루틴 기반 스케줄러. 수천 명의 가상 사용자를 코루틴으로 돌린다.
-- `fake-pg`: Ktor server. 승인 처리 후 Kafka에 `payment.authorized.v1`을 발행한다. 지연·실패 주입 옵션을 둔다.
+- `fake-pg`: Ktor server. 승인 처리 후 Kafka에 `payment.transaction.authorized.v1`을 발행한다. 지연·실패 주입 옵션을 둔다.
 - 두 서비스는 **FDS 바깥 시스템**으로 보고 Eureka/Config Server에 붙이지 않는다. 설정은 HOCON/env로 한다.
 
 ## 대안

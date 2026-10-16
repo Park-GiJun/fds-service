@@ -54,48 +54,8 @@ trim_trailing_whitespace = false
 
 ## 2. 네이밍
 
-### 2.1 패키지
-
-- 루트 패키지: `com.gijun.fds.<svc>` (`detection`, `alert`, `fakepg`, `trafficbot`), 공유 모듈은 `com.gijun.fds.shared`, `com.gijun.fds.contracts`.
-- 패키지 경로는 전부 **소문자 한 단어**이고, 복합어는 붙여 쓴다(`spendingprofile`, `alertcase`). 애그리거트 디렉터리는 **단수**로 쓴다.
-- 방향 패키지는 **`inbound` / `outbound`** 다. `in`/`out`은 쓰지 않는다.
-
-### 2.2 클래스 · 파일
-
-| 대상 | 클래스 이름 | 파일 | 위치 |
-|---|---|---|---|
-| 도메인 모델 | `<Name>Model` (`SpendingProfileModel`, `AlertCaseModel`) | 클래스당 1파일 | `domain/<agg>/model/` |
-| 값 객체 | 의미 이름 그대로 (`Amount`, `RuleSetVersion`) | 클래스당 1파일 | `domain/<agg>/vo/` |
-| enum | 의미 이름 (`Severity`, `Decision`) | 클래스당 1파일 | `domain/<agg>/enums/` |
-| 도메인 서비스 | 동작·개념 이름 (`AmountAnomalyEvaluator`, `BaselineCalculator`) | 클래스당 1파일 | `domain/<agg>/service/` |
-| 도메인 예외 | `<What>Exception` | **애그리거트별 묶음** `<Agg>Exceptions.kt` | `domain/<agg>/exception/` |
-| 에러코드 | `<Svc>ErrorCode` enum (서비스당 1개) | `<Svc>ErrorCode.kt` | `shared/domain/exception/` |
-| 커맨드 / 쿼리 | `<동사><명사>Command` / `…Query` | 묶음 `<Agg>Commands.kt` / `<Agg>Queries.kt` | `application/dto/command`, `…/query` |
-| 결과 | `<동사><명사>Result` (**UseCase마다 하나**) | 묶음 `<Agg>Results.kt` | `application/dto/result/` |
-| 인바운드 포트 | `<동사><명사>UseCase` | 묶음 `<Agg>CommandUseCases.kt` / `<Agg>QueryUseCases.kt` | `application/port/inbound/` |
-| 핸들러 | `<Agg>CommandHandler` / `<Agg>QueryHandler` | 클래스당 1파일 | `application/handler/` |
-| 아웃바운드 포트 | `<Agg><Command\|Query><Infra>Port` (`SpendingProfileCommandCachePort`) | 묶음 `<Agg><Infra>Ports.kt` | `application/port/outbound/<infra>/` |
-| 포트 구현 | `<Agg><Infra>Adapter` | 묶음 `<Agg><Infra>PortAdapters.kt` | `infrastructure/adapter/outbound/<infra>/…` |
-| 표 정의 | `<Agg>Table` (`object`) | 클래스당 1파일 | `…/outbound/persistence/<agg>/` |
-| REST 진입점 | `<Name>WebAdapter` (`Controller` 금지) | 클래스당 1파일 | `…/inbound/web/<agg>/` |
-| 요청 / 응답 DTO | `<동사><명사>Request` / `<명사>Response` | 묶음 `<Agg>Dtos.kt` | `…/inbound/web/<agg>/dto/` |
-| Kafka 리스너 | `<Event>Listener` (`PaymentAuthorizedListener`) | 클래스당 1파일 | `…/inbound/message/` |
-| HTTP 조회 클라이언트 | `<Target>HttpClient` (`@HttpExchange` 인터페이스) | 클래스당 1파일 | `…/outbound/client/` |
-| 설정 바인딩 | `<Topic>Properties` (`AmountRuleProperties`) | 클래스당 1파일 | `infrastructure/config/` |
-| 스프링 설정 | `<Topic>Config` | 클래스당 1파일 | `infrastructure/config/` |
-| 계약 페이로드 | `<Event>V<N>` (`PaymentAuthorizedV1`) | 이벤트당 1파일 | `libs/contracts/.../message/` |
-
-- `<Infra>` 접미사는 고정이다: DB `Persistence`, Kafka `Message`, Redis `Cache`, HTTP `Client`.
-- 묶음 파일명은 선언 개수와 상관없이 **복수형**이다. 서로 다른 애그리거트를 한 파일에 섞지 않는다.
-- 금지 접미사: `Service`(도메인 서비스 클래스 이름으로), `Impl`, `Manager`, `Util`/`Utils`, `Helper`, `Dto`(단일 클래스명으로).
-
-### 2.3 함수 · 변수
-
-- 인바운드 포트는 **1 UseCase = 1 메서드**다. 메서드 이름은 인터페이스 이름에서 `UseCase`를 뗀 camelCase다: `EvaluateTransactionUseCase.evaluateTransaction(command)`.
-- 아웃바운드 포트 메서드는 의도를 드러내는 동사로 쓴다: `findSnapshot`, `applyEvaluation`, `appendNotification`. `process`, `handle`, `doXxx`는 쓰지 않는다.
-- Boolean은 `is`, `has`, `can`으로 시작한다. 컬렉션은 복수형이다.
-- 상수는 `const val`만 `SCREAMING_SNAKE_CASE`다. 나머지 `val`은 camelCase.
-- 약어도 단어처럼 쓴다: `TxnId`, `HttpClient`, `userId` (`TXNId`, `HTTPClient` 금지).
+네이밍(패키지, 클래스, 파일, 함수, DB, 토픽, Redis 키, API, 설정, 지표, 식별자 형식)과 **도메인 용어집**은 [naming-convention.md](naming-convention.md)가 정본이다.
+이 문서에는 다시 적지 않는다.
 
 ## 3. 레이어별 규칙
 
@@ -106,7 +66,7 @@ trim_trailing_whitespace = false
 - 저장 전 식별자가 없는 모델은 `id: Long?`(lab 방식)으로 둔다. 자연 키가 있으면(`TxnId`) 그것을 식별자로 쓴다.
 - 불변식은 **값 객체의 `init { require(...) }`** 에서 지킨다. 생성 경로가 여러 개면 `companion object { fun of(raw): X }`를 둔다.
 - 도메인 서비스는 상태 없는 클래스(또는 `object`)다. **I/O · 시계 · 난수를 직접 부르지 않는다.** 필요하면 인자(`Clock`, `now: Instant`, `Random`)로 받는다.
-- 탐지 룰은 순수 함수다: `fun evaluate(txn, snapshot, ruleSet): DecisionModel` (CLAUDE.md 불변식 6).
+- 탐지 룰은 순수 함수다: `fun evaluate(txn, snapshot, ruleSet): EvaluationModel` (판정 `Decision`·심각도·적중 룰·baseline snapshot을 담는다) (CLAUDE.md 불변식 6).
 - 결과가 여러 갈래면 `sealed interface`로 표현하고, `when`은 `else` 없이 전부 나열한다.
 
 ### 3.2 application
@@ -192,7 +152,7 @@ trim_trailing_whitespace = false
 | domain | 룰 경계값, 불변식 | 순수 단위 테스트 + **kotest-property**: 예) "금액이 커지면 심각도는 떨어지지 않는다", "baseline 표본 순서를 섞어도 결과가 같다" |
 | application | 처리 순서, 트랜잭션 경계, 멱등 | 포트는 **in-memory fake**를 우선 쓴다. 호출 **순서** 자체가 계약인 곳(F001 §8: 알림 발행 → 프로필 갱신 → ack)만 MockK `coVerifyOrder`로 검증한다 |
 | adapter / persistence | 표 왕복, 쿼리 | embedded-postgres `TestDatabase.migrated("<svc>")` + `<Agg>TableTest` |
-| adapter / redis·kafka | Lua 원자성, 직렬화, 리스너 ack | Testcontainers |
+| adapter / redis·kafka | Redisson 원자 배치(중간 실패 시 전부 미반영), 직렬화, 리스너 ack | Testcontainers |
 | contracts | 페이로드 JSON 호환 | 스냅샷 파일 비교 |
 | architecture | 의존 방향, 금지 어노테이션 | Konsist |
 

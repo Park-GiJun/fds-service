@@ -41,8 +41,8 @@ flowchart LR
   end
 
   BOT -- "HTTP 결제 요청" --> PG
-  BOT -. "sim.ground-truth.v1" .-> K
-  PG -- "payment.authorized.v1" --> K
+  BOT -. "sim.ground-truth.recorded.v1" .-> K
+  PG -- "payment.transaction.authorized.v1" --> K
   K --> DET
   DET <--> R
   DET --> PGDB
@@ -50,7 +50,7 @@ flowchart LR
   K --> ALR
   ALR --> PGDB
   ALR -- "NotificationPort" --> EXT["Slack / Discord / ...<br/>(adapter 미정)"]
-  ALR -- "fds.alert.feedback.v1" --> K
+  ALR -- "fds.alert-case.labeled.v1" --> K
   K --> DET
   OP(("운영자")) --> GW --> ALR
 ```
@@ -84,7 +84,7 @@ flowchart LR
 | 서비스 간 통신 | 쓰기: Kafka / 읽기: `@HttpExchange` | **OpenFeign 미사용**. [ADR-0003](../adr/0003-sync-inter-service-client.md) |
 | 영속성 | **Exposed 1.5.x DSL** (`exposed-r2dbc`) | `TransactionPort`, 수동 SQL 마이그레이션. [ADR-0006](../adr/0006-persistence-exposed-r2dbc.md) |
 | Kafka | `spring-kafka` (Reactor Kafka 미사용, lab-server와 동일) | 수동 ack, concurrency ≤ 파티션 수, 키 `userId`, String + JSON. [ADR-0007](../adr/0007-event-schema-format.md), [ADR-0009](../adr/0009-kafka-client.md) |
-| 캐시/상태 | Redis (Lettuce, coroutine API) | 프로필 저장소. Lua로 원자 갱신, prefix `fds:` |
+| 캐시/상태 | Redis: **Redisson** / 로컬: **Caffeine** | 프로필 저장소. Lua 미사용, `RBatch` 원자 모드로 갱신. Caffeine은 읽기 위주 데이터만. [ADR-0010](../adr/0010-redis-client.md) |
 | 시뮬레이터 | Ktor 3.x (server + client) | [ADR-0002](../adr/0002-ktor-for-simulation.md) |
 | 디스커버리/설정 | Eureka, Config Server (+ Spring Cloud Bus over Kafka로 refresh) | N100 메모리 예산 주의. [ADR-0008](../adr/0008-homeserver-infra.md) |
 | APM | Pinpoint (홈서버에 기동되어 있음, **FDS가 첫 연동**) | Ktor 구간 trace는 일부 끊길 수 있음 (§7) |
@@ -141,7 +141,7 @@ fds-service/
 
 | 항목 | 규약 |
 |---|---|
-| 토픽 이름 | `{도메인}.{이벤트}.v{N}`, 예: `payment.authorized.v1` |
+| 토픽 이름 | `<context>.<subject>.<event>.v<N>`, 예: `payment.transaction.authorized.v1` ([naming §5](../conventions/naming-convention.md#5-kafka)) |
 | 키 | 사용자 단위 순서를 보장해야 하는 토픽은 **`userId`** |
 | 직렬화 | JSON + envelope(`eventId`, `eventType`, `schemaVersion`, `occurredAt`, `producer`, `payload`). [ADR-0007](../adr/0007-event-schema-format.md) |
 | 전달 보장 | at-least-once. 소비자가 **멱등 처리**한다 (eventId/txnId 기준) |
@@ -171,7 +171,7 @@ fds-service/
 | 마일스톤 | 내용 | 완료 기준 |
 |---|---|---|
 | M0 | 저장소 골격, build-logic, version catalog, config/eureka 기동, Pinpoint agent 연동 확인 | 빈 서비스들이 Eureka에 등록되고 Config를 읽고, Pinpoint에 trace가 보임 |
-| M1 | fake-pg + traffic-bot | 봇이 정상 거래를 만들고 `payment.authorized.v1`이 쌓임 |
+| M1 | fake-pg + traffic-bot | 봇이 정상 거래를 만들고 `payment.transaction.authorized.v1`이 쌓임 |
 | M2 | detection-service: 프로필 + R-AMT-001 | 주입한 SPIKE 시나리오가 `fds.alert.raised.v1`로 나옴 |
 | M3 | alert-service: 케이스 저장 + 중복 억제 + NotificationPort(Logging adapter) | 알림 1건 = 케이스 1건 (재처리해도 중복 없음) |
 | M4 | R-AMT-002(robust z), cold-start, 품질 리포트 | 시나리오별 precision/recall 리포트 |

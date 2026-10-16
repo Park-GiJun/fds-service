@@ -4,7 +4,8 @@
 |---|---|---|
 | [architecture/overview.md](architecture/overview.md) | 시스템 전체 구조, 서비스 경계, 기술 스택, 공통 규약 | Draft |
 | [design/F001-amount-anomaly-detection.md](design/F001-amount-anomaly-detection.md) | 첫 기능: 평소 대비 이상 금액 탐지 및 알림 | Draft |
-| [conventions/code-convention.md](conventions/code-convention.md) | 코드 컨벤션: 포매팅, 네이밍, 레이어 규칙, 코루틴, 예외, 로깅, 테스트 | Accepted |
+| [conventions/naming-convention.md](conventions/naming-convention.md) | 네이밍 컨벤션 + 도메인 용어집 (코드 · DB · 토픽 · Redis · API · 설정 · 지표) | Accepted |
+| [conventions/code-convention.md](conventions/code-convention.md) | 코드 컨벤션: 포매팅, 레이어 규칙, 코루틴, 예외, 로깅, 테스트 | Accepted |
 | [plan/M0-bootstrap.md](plan/M0-bootstrap.md) | M0 체크리스트: 골격 · 플랫폼 · 기술 스파이크 | Ready |
 | [adr/](adr/) | 아키텍처 결정 기록 (ADR) | - |
 

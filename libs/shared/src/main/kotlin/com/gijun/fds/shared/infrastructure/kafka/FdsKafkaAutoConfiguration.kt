@@ -28,8 +28,12 @@ private val log = KotlinLogging.logger {}
  * - [ContainerCustomizer]: **AckMode.MANUAL** 강제. 설정 파일 값과 상관없이 코드로 고정한다
  * - [CommonErrorHandler]: 레코드 오류는 지수 백오프 후 `{topic}.DLT`, [NonRetryableRecordException]은 바로 DLT,
  *   [InfrastructureUnavailableException]은 DLT 없이 끝없이 재시도
+ *
+ * Boot 의 `KafkaAutoConfiguration` **뒤에** 평가해야 `KafkaOperations` · `KafkaAdmin` 빈이 있어 `@ConditionalOnBean`이 성립한다
+ * (앞에 두면 에러 핸들러·토픽 검증기가 조용히 빠진다 — M0 S3 에서 발견). 우리 빈은 Boot 기본 리스너 팩토리가 생성 시점에
+ * ObjectProvider 로 찾아 쓰므로 뒤에 등록해도 적용된다.
  */
-@AutoConfiguration(before = [KafkaAutoConfiguration::class])
+@AutoConfiguration(after = [KafkaAutoConfiguration::class])
 @ConditionalOnClass(KafkaOperations::class)
 class FdsKafkaAutoConfiguration {
     @Bean

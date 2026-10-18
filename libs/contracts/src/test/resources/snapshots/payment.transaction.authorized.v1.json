@@ -1,0 +1,19 @@
+{
+  "eventId": "0192f0c4-7a1e-7000-8000-000000000001",
+  "eventType": "payment.transaction.authorized",
+  "schemaVersion": 1,
+  "occurredAt": "2026-10-16T05:12:33.120Z",
+  "producer": "fake-pg",
+  "payload": {
+    "txnId": "pg_01JAH7Q4ZK3V9X2M5N8P6R1T0W",
+    "userId": "u_000123",
+    "cardMasked": "****-****-****-1234",
+    "merchantId": "m_0042",
+    "mcc": "5732",
+    "amount": 1000000,
+    "currency": "KRW",
+    "channel": "ONLINE",
+    "country": "KR",
+    "approvedAt": "2026-10-16T05:12:33.120Z"
+  }
+}

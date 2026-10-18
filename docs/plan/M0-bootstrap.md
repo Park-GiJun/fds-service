@@ -199,7 +199,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [x] `infra/init-databases.sql`: `fds_detection`, `fds_alert`, `fds_fakepg` (이미 있으면 건너뛰기). 실행 계정은 `-U $DB_ADMIN_USER` (`postgres` 롤 없음). owner는 `fds_app`, `PUBLIC` 접속 권한 회수 — 2026-10-18 홈서버 적용 완료, 접속 정보는 `.env`
 - [ ] `infra/db/README.md`: 적용 순서와 방법 (사람이 직접 적용)
 - [ ] `infra/db/<service>/V1__init.sql`: `processed_event` 베이스라인만 (도메인 표는 M1~M3)
-- [ ] **(7a)** `infra/db/fake-pg/V1__payment.sql`: `payment` 표 (SIM001 §6.1). fake-pg보다 먼저 홈서버와 로컬에 적용한다
+- [x] **(7a)** `infra/db/fake-pg/V1__payment.sql`: `payment` 표 (SIM001 §6.1). fake-pg보다 먼저 홈서버와 로컬에 적용한다
 - [x] `infra/kafka/create-topics.sh`: 토픽을 **명시적으로 생성** (자동 생성에 기대지 않는다). 2026-10-18 작성, **홈서버에는 아직 실행하지 않음**
   - DLT는 FDS 서비스가 구독하는 토픽(authorized, alert.raised, labeled)에만 만든다. `sim.*`은 quality-report가 읽기만 하고 bus는 Spring Cloud Bus용이라 DLT가 없다
   - `payment.transaction.authorized.v1` 파티션 12, `fds.alert.raised.v1` 6, `fds.alert-case.labeled.v1` 3, `sim.ground-truth.recorded.v1` 6, `sim.run.started.v1` 1, `fds.platform.bus` 1, 각 `.DLT`
@@ -243,11 +243,11 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 
 설계 정본은 [SIM001 §2.4 · §6](../design/SIM001-traffic-simulation.md). 바깥 시스템이므로 **`libs/contracts`에만 의존하고 `libs/shared`는 쓰지 않는다** (ADR-0002).
 
-- [ ] 모듈 `simulation/fake-pg` (`fds.ktor-app`), 패키지 루트 `com.gijun.fds.fakepg`
-- [ ] **DB**: Exposed R2DBC를 직접 쓴다. 트랜잭션 헬퍼와 기동 시 메타데이터 warm-up은 fake-pg 안에 작게 둔다 (shared의 `TransactionPort`를 쓰지 않는다). 접속 정보는 env `FAKEPG_DB`, `DB_USERNAME`, `DB_PASSWORD`
-  - Spring 없이 Exposed R2DBC가 동작하는지가 여기서 먼저 확인된다. 결과를 S2에 참고로 남긴다
-- [ ] **Kafka**: 순수 `kafka-clients` producer. 설정은 HOCON(`fake-pg.kafka.*`): `acks=all`, `enable.idempotence=true`, `StringSerializer`, key = `userId`. 값은 `ContractJson`으로 직렬화한 envelope. 레코드 timestamp는 지정하지 않는다 (SIM001 §2.5)
-- [ ] `POST /v1/payments`: `Idempotency-Key` 필수, 발행 ack 후 200, `PENDING → PUBLISHED` 흐름 (SIM001 §6.1). 선택 필드 `simulatedApprovedAt` (미래면 거부)
-- [ ] 테스트 (Kotest): 같은 키 재요청이면 같은 `txnId` / 발행 실패 시 503 후 재시도하면 같은 `txnId`로 발행 / 페이로드 스냅샷. DB 테스트는 embedded-postgres를 fake-pg 테스트에서 직접 띄운다 (shared testFixtures를 쓰지 않는다)
+- [x] 모듈 `simulation/fake-pg` (`fds.ktor-app`), 패키지 루트 `com.gijun.fds.fakepg`
+- [x] **DB**: Exposed R2DBC를 직접 쓴다 (`FakePgDatabase`, r2dbc-pool, 재시도 1회, 기동 시 메타데이터 warm-up). 트랜잭션 헬퍼와 기동 시 메타데이터 warm-up은 fake-pg 안에 작게 둔다 (shared의 `TransactionPort`를 쓰지 않는다). 접속 정보는 env `FAKEPG_DB`, `DB_USERNAME`, `DB_PASSWORD`
+  - Spring 없이 Exposed R2DBC가 동작하는지가 여기서 먼저 확인된다. 결과를 S2에 참고로 남긴다 → **확인됨 (2026-10-18)**: embedded-postgres에서 insert·`insertIgnore`(ON CONFLICT DO NOTHING)·update·select 왕복 테스트 통과. `java.util.UUID` 컬럼은 Exposed 1.x에서 `uuid()`가 아니라 `javaUUID()`다
+- [x] **Kafka**: 순수 `kafka-clients` producer. 설정은 HOCON(`fake-pg.kafka.*`): `acks=all`, `enable.idempotence=true`, `StringSerializer`, key = `userId`. 값은 `ContractJson`으로 직렬화한 envelope. 레코드 timestamp는 지정하지 않는다 (SIM001 §2.5)
+- [x] `POST /v1/payments`: `Idempotency-Key` 필수, 발행 ack 후 200, `PENDING → PUBLISHED` 흐름 (SIM001 §6.1). 선택 필드 `simulatedApprovedAt` (미래면 거부)
+- [x] 테스트 (Kotest, 13개 통과): 같은 키 재요청이면 같은 `txnId` / 발행 실패 시 503 후 재시도하면 같은 `txnId`로 발행 / 페이로드 스냅샷. DB 테스트는 embedded-postgres를 fake-pg 테스트에서 직접 띄운다 (shared testFixtures를 쓰지 않는다)
 - [ ] 로컬 compose에서 curl로 확인 → 홈서버에서 확인 (DoD)
 - 장애 주입 API(`/api/fakepg/faults`)와 Pinpoint agent는 M1에서 붙인다

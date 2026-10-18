@@ -17,6 +17,7 @@
 | `docs/architecture/overview.md` | 서비스 경계, 기술 스택, 메시징 규약, 로드맵 |
 | `docs/design/F001-amount-anomaly-detection.md` | 금액 이상 탐지: 룰, 데이터, 이벤트 계약, 장애 시 동작 |
 | `docs/adr/` | 되돌리기 어려운 결정 (스택, 경계, 데이터 소유, 메시지 계약) |
+| `docs/design/SIM001-traffic-simulation.md` | 시뮬레이션(봇·fake-pg): 가상 시계, 콜드스타트, 페르소나·시나리오 |
 | `docs/plan/` | 마일스톤 체크리스트 |
 | **`docs/conventions/naming-convention.md`** | **네이밍 정본 + 도메인 용어집**: 코드, Gradle, DB, 토픽, Redis 키, API, 설정, 지표, ID 형식 |
 | **`docs/conventions/code-convention.md`** | **코드 컨벤션 정본**: 포매팅(ktlint), 레이어별 규칙, 코루틴, 예외, 로깅, 테스트(Kotest) |
@@ -197,6 +198,9 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 - 봇은 **자기가 심은 이상 거래의 정답**을 `sim.ground-truth.recorded.v1`에 발행한다. 시나리오 이름은 F001 §9 표를 따른다.
 - 봇의 금액 분포는 페르소나별 log-normal이다. 시나리오와 rate는 제어 API로 바꿀 수 있게 한다.
 - 봇의 시간·난수는 seed를 줄 수 있게 만든다. 같은 seed면 같은 거래열이 나와야 품질 리포트를 재현할 수 있다.
+- 콜드스타트는 **가상 시계 따라잡기**로 푼다: `T0 − 90일`에서 출발해 현재를 따라잡고(`CATCH_UP`) 실시간(`REALTIME`)으로 바뀐다. 가상 시계는 벽시계를 앞지르지 않는다 (`docs/design/SIM001-traffic-simulation.md`).
+- Kafka 레코드 timestamp는 **발행 시각 그대로** 둔다. `approvedAt`을 넣으면 보존 7일 때문에 과거 거래가 바로 삭제 대상이 된다.
+- FDS 코드에 시뮬레이션 전용 분기를 넣지 않는다. 따라잡기 구간의 지연 도착 metric은 정상이다.
 - `fake-pg`는 승인 후 `payment.transaction.authorized.v1`을 발행한다(key = `userId`, idempotent producer). 지연·실패 주입 옵션을 둔다.
 
 ## 인프라 (홈서버 공유, ADR-0008)

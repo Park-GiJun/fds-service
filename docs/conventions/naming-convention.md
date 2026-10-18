@@ -35,6 +35,8 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 | 레이블 | **Label** `FRAUD` / `LEGIT` | 운영자가 케이스에 붙인 정답 | Feedback(이벤트 이름 외), Verdict |
 | 레이블 부여 | **Labeled** | 운영자가 레이블을 붙인 사건 | Feedback |
 | 시나리오 | **Scenario** | 봇이 거래를 만드는 패턴 (`SPIKE_10X` …) | Case, Pattern |
+| 시뮬레이션 시계 | **SimulationClock** | 봇이 거래 시각을 정하는 가상 시계 (SIM001 §2) | VirtualTime, FakeClock |
+| 시뮬레이션 구간 | **SimulationPhase** `CATCH_UP` / `REALTIME` | 과거를 따라잡는 구간 / 벽시계와 같은 구간 | Warmup, Backfill |
 | 페르소나 | **Persona** | 봇 가상 사용자의 소비 유형 | Profile(지출 프로필과 혼동) |
 | 정답 | **GroundTruth** | 봇이 심은 이상 여부 | Answer, Label(운영자 레이블과 혼동) |
 
@@ -246,6 +248,7 @@ FDS는 외부 식별자(`userId`, `txnId`)를 **불투명 문자열**로 다룬�
 |---|---|---|
 | ADR | `docs/adr/<4자리>-<kebab-제목>.md` | `0009-kafka-client.md` |
 | 기능 설계 | `docs/design/F<3자리>-<kebab-제목>.md` | `F001-amount-anomaly-detection.md` |
+| 시뮬레이션 설계 | `docs/design/SIM<3자리>-<kebab-제목>.md` (FDS 바깥 시스템) | `SIM001-traffic-simulation.md` |
 | 마일스톤 | `docs/plan/M<n>-<kebab>.md` | `M0-bootstrap.md` |
 | 브랜치 (PR을 쓸 때) | `<type>/<scope>-<kebab-요약>` | `feat/detection-service-amount-rule` |
 | 커밋 | `<type>[<scope>] : <한국어 요약>` (`/commit`) | |

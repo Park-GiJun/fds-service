@@ -169,7 +169,7 @@ I/O가 없어서 property-based 테스트와 과거 데이터 replay를 할 수 
 | 케이스 | 처리 |
 |---|---|
 | 같은 이벤트 중복 수신 | `processed` 집합으로 skip. 그래도 새면 `alertId`가 결정적이라 alert-service의 UNIQUE에서 막힌다 |
-| 순서가 뒤바뀐 이벤트 (approvedAt < 프로필 최신 시각) | 현재 프로필로 평가하고, 윈도우 반영은 이벤트 시각 기준으로 한다. 지연 도착(`now − approvedAt > 24h`)은 평가만 하고 metric을 남긴다 |
+| 순서가 뒤바뀐 이벤트 (approvedAt < 프로필 최신 시각) | 현재 프로필로 평가하고, 윈도우 반영은 이벤트 시각 기준으로 한다. 지연 도착(`now − approvedAt > 24h`)은 평가만 하고 metric을 남긴다. 시뮬레이션 따라잡기 구간에서는 거의 모든 거래가 여기에 걸리지만 판정은 같다 ([SIM001 §2](SIM001-traffic-simulation.md#2-시뮬레이션-시계와-콜드스타트)) |
 | KRW가 아닌 통화 | Phase 1은 평가하지 않는다 (`SKIPPED_UNSUPPORTED_CURRENCY`) + metric |
 | 금액 ≤ 0 | 계약 위반 → DLT |
 | 같은 사용자의 연속 이상 결제 | alert-service가 cooldown(10분) 안의 **같은 사용자 · 같은 대표 룰** 알림을 한 케이스로 병합한다. 알림(`alert` 행)은 각각 남긴다. 판정 규칙은 §6.3 |
@@ -225,7 +225,7 @@ CREATE INDEX idx_evaluation_txn_id ON evaluation (txn_id);   -- 레이블 반영
 ```
 
 > **설계 수정 (2026-10-16)**: 초안은 `txn_id PRIMARY KEY` + `PARTITION BY RANGE (approved_at)`이었는데, PostgreSQL은 파티션 표의 PK·UNIQUE에 파티션 키가 없으면 **표 생성 자체를 거부**한다. 그래서 PK를 `(txn_id, approved_at)`로 바꿨다.
-> upsert는 `ON CONFLICT (txn_id, approved_at)`로 한다. 월 파티션은 미리 만들어 둔다 (다음 달 파티션 생성 작업을 M5 운영 항목으로 둔다).
+> upsert는 `ON CONFLICT (txn_id, approved_at)`로 한다. 월 파티션은 미리 만들어 둔다 (다음 달 파티션 생성 작업을 M5 운영 항목으로 둔다). 시뮬레이션은 90일 전부터 거래를 넣으므로 `T0 − 90일 − 1개월`부터 만든다. **DEFAULT 파티션은 두지 않는다** ([SIM001 §2](SIM001-traffic-simulation.md#2-시뮬레이션-시계와-콜드스타트)).
 
 모든 거래를 남기는 이유는 세 가지다: ① 오탐/미탐 분석 ② 임계값을 바꿨을 때 과거 데이터로 replay ③ Redis 재구성.
 
@@ -400,12 +400,14 @@ Redis(4)를 DB(5)보다 먼저 한다. 반대면 5 직후 장애 시 재처리�
 
 리포트(M4): 시나리오별 **precision, recall, 탐지 지연 p50/p99**, 룰별 기여도. 임계값을 바꿀 때는 이 리포트의 before/after를 PR에 첨부하는 것을 규칙으로 한다.
 
+봇은 가상 시계를 90일 전에서 출발시켜 현재를 따라잡는다 ([SIM001 §2](SIM001-traffic-simulation.md#2-시뮬레이션-시계와-콜드스타트)). 같은 seed면 따라잡기 구간의 판정이 실행마다 같으므로, **품질 리포트의 기준 구간은 따라잡기 구간**이다. 탐지 지연은 실시간 구간에서만 잰다.
+
 ## 10. 비기능 요구사항
 
 | 항목 | 목표 | 측정 |
 |---|---|---|
 | 처리량 | 지속 100 TPS, 버스트 500 TPS (1분) | 봇 rate 제어 + consumer lag |
-| 평가 지연 | `approvedAt` → alert 발행 p99 < 500ms (lag 없을 때) | detectedAt − approvedAt histogram |
+| 평가 지연 | `approvedAt` → alert 발행 p99 < 500ms (lag 없을 때, 시뮬레이션 실시간 구간에서만) | detectedAt − approvedAt histogram |
 | 알림 지연 | alert 발행 → notify 성공 p99 < 5s | outbox SENT 시각 |
 | 정확도 | SPIKE_10X recall ≥ 0.95, NORMAL 오탐률 ≤ 0.5% | §9 리포트 |
 | 내구성 | 처리 완료 전 offset 미커밋 → 유실 0 | 장애 주입 테스트 (Redis/Kafka 재시작) |
@@ -435,3 +437,4 @@ Redis(4)를 DB(5)보다 먼저 한다. 반대면 5 직후 장애 시 재처리�
 | 8 | ~~레이블 반영과 거래 평가의 동시 갱신~~ | 결정됨 (2026-10-18): snapshot 비의존 멱등 명령 + 레이블 경로 순서 규칙 ([ADR-0011](../adr/0011-commutative-profile-update.md)) |
 | 9 | ~~pending TTL 만료 뒤의 LEGIT 레이블~~ | 결정됨 (2026-10-18): pending의 정본은 evaluation. Redis TTL은 정리용 ([ADR-0011](../adr/0011-commutative-profile-update.md)) |
 | 10 | ~~ruleSetVersion 증가 방식~~ | 결정됨 (2026-10-18): `fds.rules.version`을 사람이 올리고 `rule_set` 대장이 해시로 검증 ([ADR-0012](../adr/0012-rule-set-version.md)) |
+| 11 | ~~시뮬레이션 콜드스타트~~ | 결정됨 (2026-10-18): 봇 가상 시계가 `T0 − 90일`에서 출발해 현재를 따라잡고 실시간으로 전환 ([SIM001 §2](SIM001-traffic-simulation.md#2-시뮬레이션-시계와-콜드스타트)) |

@@ -129,10 +129,10 @@ fds-service/
 ├── gradle/libs.versions.toml    # version catalog
 ├── platform/{config-server, discovery-server, api-gateway}
 ├── services/{detection-service, alert-service}/{domain, app}
-├── simulation/{fake-pg, traffic-bot}
+├── simulation/{fake-pg, traffic-bot, quality-report}   # quality-report: 일회성 CLI (상주 서비스 아님)
 ├── libs/{shared, contracts}     # shared: 기술 공통(TransactionPort, 예외 카테고리 …) / contracts: 토픽·페이로드·공유 값 타입(UserId, Money …)
 ├── config-repo/                 # Config Server git backend (search-paths)
-├── infra/{init-databases.sql, db/<service>/V*.sql, kafka/create-topics.sh, compose.yaml(로컬 개발용)}
+├── infra/{init-databases.sql, db/<service>/V*.sql, kafka/create-topics.sh, compose.yaml(로컬 개발 + 품질 실행)}
 ├── deploy/{docker-compose.yml, .env.example}
 └── docs/
 ```

@@ -46,7 +46,7 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 
 ### 2.1 패키지
 
-- 루트: `com.gijun.fds.<svc>`. `<svc>`는 `detection`, `alert`, `fakepg`, `trafficbot`이고 공유 모듈은 `com.gijun.fds.shared`, `com.gijun.fds.contracts`다.
+- 루트: `com.gijun.fds.<svc>`. `<svc>`는 `detection`, `alert`, `fakepg`, `trafficbot`, `qualityreport`이고 공유 모듈은 `com.gijun.fds.shared`, `com.gijun.fds.contracts`다.
 - 패키지 경로는 전부 **소문자 한 단어**다. 복합어는 붙여 쓴다(`spendingprofile`, `alertcase`). 애그리거트 디렉터리는 **단수**로 쓴다.
 - 방향 패키지는 **`inbound` / `outbound`** 다 (`in`/`out` 금지 — Kotlin 키워드라 백틱이 필요하다).
 

@@ -63,7 +63,7 @@
 4. **`alertId`는 결정적으로 만든다** (`txnId` + `ruleSetVersion`). 재처리로 생긴 중복은 alert-service의 UNIQUE 제약이 흡수한다.
 5. **장애 시 fail-open하지 않는다.** Redis/DB가 죽으면 평가를 건너뛰지 말고 재시도하거나 컨테이너를 pause한다. 지연은 허용하지만 누락은 허용하지 않는다.
 6. **판정 함수는 순수 함수다**: `evaluate(txn, profileSnapshot, ruleSet) → EvaluationModel`. I/O, 시계, 난수를 직접 부르지 않는다.
-7. **FDS 서비스는 `sim.ground-truth.recorded.v1`을 절대 구독하지 않는다.** 정답이 새면 품질 측정이 무의미해진다.
+7. **FDS 서비스는 `sim.ground-truth.recorded.v1`을 절대 구독하지 않는다.** 정답이 새면 품질 측정이 무의미해진다. 읽는 것은 FDS 바깥의 `simulation/quality-report`뿐이다.
 
 ## Kafka 규칙 (spring-kafka)
 
@@ -134,10 +134,10 @@ fds-service/
 ├─ gradle/libs.versions.toml  버전은 여기 한 곳에서만 관리
 ├─ platform/                  discovery-server · config-server · api-gateway
 ├─ services/<svc>/{domain,app}
-├─ simulation/                fake-pg · traffic-bot (Ktor)
+├─ simulation/                fake-pg · traffic-bot (Ktor) · quality-report (일회성 CLI)
 ├─ libs/                      shared · contracts
 ├─ config-repo/               Config Server 백엔드 (application.yml = 공통, <svc>.yml = 포트/DB/group-id)
-├─ infra/                     init-databases.sql · db/<svc>/V*.sql · kafka/create-topics.sh · compose.yaml(로컬)
+├─ infra/                     init-databases.sql · db/<svc>/V*.sql · kafka/create-topics.sh · compose.yaml(로컬 개발 + 품질 실행, SIM001 §7.5)
 ├─ deploy/                    docker-compose.yml · .env.example (실제 .env는 미추적)
 ├─ docs/                      설계 정본
 └─ history/YYYYMMDD/          커밋 단위 작업 히스토리 (/commit이 작성)
@@ -154,6 +154,7 @@ fds-service/
 | `alert-service` | 19312 | `fds_alert` | 알림 케이스, 중복 억제, 발송(outbox), 운영자 피드백 |
 | `fake-pg` | 19320 | `fds_fakepg` | 가짜 결제 승인, `payment.transaction.authorized.v1` 발행 |
 | `traffic-bot` | 19322 | - | 가상 사용자·거래 생성, 이상 시나리오 주입, 정답 발행 |
+| `quality-report` | - | - | 일회성 CLI. 정답과 `fds.alert.raised.v1`을 맞춰 품질 리포트 작성 (상주하지 않음, SIM001 §7) |
 
 - **서비스를 쉽게 늘리지 않는다.** N100 홈서버라 JVM 하나가 곧 메모리 예산이다. 새 기능은 먼저 기존 서비스 중 어디에 속하는지 본다.
 - `fake-pg`와 `traffic-bot`은 **FDS 바깥 시스템**이다. Eureka/Config에 붙이지 않는다. FDS 서비스가 이 둘을 HTTP로 호출하지 않는다.

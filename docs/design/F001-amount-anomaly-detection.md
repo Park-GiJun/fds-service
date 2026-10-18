@@ -355,8 +355,8 @@ CREATE INDEX idx_event_outbox_status_id ON event_outbox (status, id);
 발행은 **outbox**로 한다. 레이블 저장(`alert_case` 갱신)과 `event_outbox` insert를 한 트랜잭션에 넣고, relay가 `id` 순서로 발행한 뒤(ack 대기) `SENT`로 바꾼다. relay가 발행 후 `SENT` 갱신 전에 죽으면 같은 이벤트가 다시 나갈 수 있으므로 detection의 소비는 멱등이어야 한다 (eventId 기준). detection 쪽 반영 방식은 §8 "레이블 반영 경로".
 
 ### 7.4 `sim.ground-truth.recorded.v1` (producer: traffic-bot, key: userId)
-`{ "txnId", "scenario": "SPIKE_10X | NORMAL | DRIFT | COLD_LARGE | LEGIT_BIG_PURCHASE", "expectedAnomaly": true }`
-FDS 서비스는 **이 토픽을 절대 구독하지 않는다** (정답 유출 방지). 품질 리포트 작업만 읽는다.
+`{ "runId", "phase": "CATCH_UP | REALTIME", "txnId", "scenario": "SPIKE_10X | NORMAL | DRIFT | COLD_LARGE | LEGIT_BIG_PURCHASE", "expectedAnomaly": true }`
+`NORMAL`을 포함한 모든 거래에 대해 발행한다. FDS 서비스는 **이 토픽을 절대 구독하지 않는다** (정답 유출 방지). 품질 리포트 모듈 `simulation/quality-report`만 읽는다 ([SIM001 §7](SIM001-traffic-simulation.md#7-품질-리포트)).
 
 ## 8. 신뢰성: 장애 지점별 동작 (detection-service)
 
@@ -438,3 +438,4 @@ Redis(4)를 DB(5)보다 먼저 한다. 반대면 5 직후 장애 시 재처리�
 | 9 | ~~pending TTL 만료 뒤의 LEGIT 레이블~~ | 결정됨 (2026-10-18): pending의 정본은 evaluation. Redis TTL은 정리용 ([ADR-0011](../adr/0011-commutative-profile-update.md)) |
 | 10 | ~~ruleSetVersion 증가 방식~~ | 결정됨 (2026-10-18): `fds.rules.version`을 사람이 올리고 `rule_set` 대장이 해시로 검증 ([ADR-0012](../adr/0012-rule-set-version.md)) |
 | 11 | ~~시뮬레이션 콜드스타트~~ | 결정됨 (2026-10-18): 봇 가상 시계가 `T0 − 90일`에서 출발해 현재를 따라잡고 실시간으로 전환 ([SIM001 §2](SIM001-traffic-simulation.md#2-시뮬레이션-시계와-콜드스타트)) |
+| 12 | ~~품질 리포트 위치~~ | 결정됨 (2026-10-18): 일회성 CLI 모듈 `simulation/quality-report`가 정답 토픽과 `fds.alert.raised.v1`을 읽어 채점 ([SIM001 §7](SIM001-traffic-simulation.md#7-품질-리포트)). 실행 간 초기화: 품질 실행은 로컬 compose `down -v`, 홈서버는 보조 스크립트 |

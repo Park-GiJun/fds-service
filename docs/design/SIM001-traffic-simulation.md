@@ -13,6 +13,7 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 | §4 | 시나리오 주입과 정답 발행 시점 | M1 설계에서 (시나리오 목록은 F001 §9) |
 | §5 | 제어 API (rate, 시나리오, 시작/정지) | M1 설계에서 |
 | §6 | fake-pg 지연·실패 주입 | M1 설계에서 |
+| §7 | 품질 리포트 (`simulation/quality-report`), 실행 간 FDS 상태 초기화 | **결정됨** (2026-10-18) |
 
 ## 2. 시뮬레이션 시계와 콜드스타트
 
@@ -50,7 +51,7 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 | Kafka 레코드 timestamp | **발행 시각(기본 CreateTime)을 그대로 둔다.** `ProducerRecord`에 `approvedAt`을 timestamp로 넣지 않는다 | 토픽 보존 기간이 7일이라, timestamp가 90일 전이면 들어오자마자 삭제 대상이 된다 |
 | 사용자별 순서 | 가상 시계 하나로 전체 사용자를 진행하고, 시각 순서대로 발행한다 | 키가 `userId`라 같은 사용자의 거래는 같은 파티션에 시각 순서로 쌓인다. 순서가 뒤집히면 baseline이 달라진다 |
 | evaluation 파티션 | 따라잡기를 시작하기 전에 `T0 − 90일 − 여유(1개월)`부터 월 파티션을 미리 만든다. **DEFAULT 파티션은 두지 않는다** | DEFAULT에 행이 쌓이면 그 범위의 파티션을 나중에 만들 수 없다 |
-| 정답 발행 | `sim.ground-truth.recorded.v1`의 시각 필드도 가상 시각을 쓴다 | 리포트가 `approvedAt` 기준으로 정답과 알림을 맞춘다 |
+| 정답 발행 | `NORMAL`을 포함한 **모든 거래**의 정답을 `runId`·`phase`와 함께 발행한다 (§7.3) | 리포트가 실행·구간별로 나누고, 오탐률을 낸다 |
 
 ### 2.6 FDS 쪽에 생기는 효과 (코드 변경 없음)
 | 항목 | 따라잡기 구간에서 | 대응 |
@@ -73,3 +74,63 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 - **개발 환경에서 자격 임계값 낮추기**: 운영과 다른 룰을 측정하게 되고, 콜드스타트 경로(R-AMT-003)를 검증할 수 없다.
 - **프로필 직접 주입**: 봇이 detection 소유 데이터에 쓰게 되어 ADR-0005 위반이고, 실제 처리 경로를 거치지 않는다.
 - **계속 가속하는 시계**: `approvedAt`이 미래가 되어 지연 지표가 음수가 되고 미래 파티션이 필요해진다.
+
+## 7. 품질 리포트
+
+### 7.1 결정: 별도 일회성 배치 모듈 `simulation/quality-report`
+- **순수 Kotlin CLI**다. Spring도 Ktor 서버도 쓰지 않는다 (`fds.kotlin` + Gradle `application`). 필요할 때 실행하고 리포트를 쓴 뒤 끝난다. **상주 서비스가 아니므로** 메모리 예산(ADR-0008)에 들어가지 않는다.
+- FDS 바깥 시스템이다. 불변식 7("FDS 서비스는 정답 토픽을 구독하지 않는다")에서 말하는 "품질 리포트 작업"이 이 모듈이다.
+- 패키지 루트는 `com.gijun.fds.qualityreport`.
+
+### 7.2 입력과 처리
+| 입력 | 출처 | 읽는 방법 |
+|---|---|---|
+| 정답 | `sim.ground-truth.recorded.v1` | 실행 시점의 end offset까지 처음부터 읽는다 |
+| FDS 판정 | `fds.alert.raised.v1` (공개 이벤트 계약) | 같음 |
+
+- consumer group을 쓰지 않는다. 파티션을 직접 `assign()`하고 offset을 커밋하지 않는다. 몇 번을 돌려도 같은 입력을 읽는다.
+- `fds_detection` 등 FDS DB는 **읽지 않는다** (DB-per-service).
+- 정답 중 대상 `runId`의 txnId 집합을 만들고, 알림을 그 집합으로 거른 뒤 txnId로 맞춘다.
+- **Kafka 보존 기간(7일) 안에 실행해야 한다.** 지난 실행을 다시 채점할 일은 없다(같은 seed로 다시 돌리면 된다, §2.3).
+
+### 7.3 계약 추가 (`sim.ground-truth.recorded.v1`)
+`runId`(봇 실행 1회의 식별자, UUIDv7)와 `phase`(`CATCH_UP` / `REALTIME`)를 페이로드에 넣는다 (F001 §7.4). 토픽에는 여러 실행의 이벤트가 섞이기 때문이다.
+
+### 7.4 출력
+| 지표 | 범위 |
+|---|---|
+| 시나리오별 precision / recall, `NORMAL` 오탐률 | `CATCH_UP` (재현 가능한 기준 구간) |
+| 룰별 기여도 (`hitRules`, `primaryRuleId` 기준) | `CATCH_UP` |
+| 탐지 지연 p50 / p99 (`detectedAt − approvedAt`) | `REALTIME`만 |
+| 룰셋 버전 | 리포트 머리에 `ruleSetVersion`을 적는다. 한 실행 안에서 버전이 섞였으면 경고한다 |
+
+- 파일: `reports/<runId>.md`(PR에 붙이는 요약)와 `reports/<runId>.json`(비교용 원자료). `reports/`는 git에서 추적하지 않는다.
+- 임계값 변경 PR의 before/after는 **같은 seed로 두 번 실행**해 얻는다. 두 실행 사이에 FDS 상태를 초기화해야 한다 (§7.5).
+
+### 7.5 실행 간 FDS 상태 초기화
+봇은 같은 형식의 `userId`를 다시 쓰므로, 초기화하지 않으면 두 번째 실행의 프로필이 첫 실행의 거래로 오염된다.
+
+**결정 (2026-10-18): 품질 실행은 로컬 compose가 기본(R4), 홈서버 초기화 스크립트는 보조(R1).**
+
+| 측정 | 환경 | 초기화 |
+|---|---|---|
+| precision / recall / 오탐률 / 룰 기여도 (임계값 PR의 before/after) | **로컬 `infra/compose.yaml`** | 실행마다 `docker compose down -v` 후 새로 띄운다. 볼륨째 지워지므로 따로 지울 것이 없다 |
+| 탐지 지연 · 처리량 (F001 §10) | 홈서버 | 하지 않는다. 지연 수치는 이전 상태와 무관하다 |
+| 홈서버에서 깨끗한 품질 실행이 꼭 필요할 때 | 홈서버 | R1 스크립트 `infra/sim/reset-fds-state.sh` |
+
+- **왜 로컬이 기본인가**: 판정은 seed와 룰셋만으로 결정되므로(§2.3) precision/recall은 환경과 무관하게 같다. 로컬에서는 깨끗한 상태가 공짜로 생기고, 공유 인프라(`infra-redis`, `infra-postgres`)를 건드리지 않는다.
+- **로컬 compose가 기동 때 자동으로 해야 하는 것**: DB·롤 생성(`init-databases.sql`), 서비스별 `infra/db/<svc>/V*.sql` 적용, `create-topics.sh` 실행(파티션 수 포함). 볼륨을 지우면 `rule_set`도 사라지지만, 각 실행이 자기 룰셋 버전을 처음 등록하므로 문제가 없다 (ADR-0012).
+- **R1 스크립트 순서** (홈서버, 사람이 실행):
+  1. 봇 정지 → detection·alert의 consumer lag이 0이고 `notification_outbox`·`event_outbox`에 `PENDING`이 없을 때까지 기다린다
+  2. detection-service, alert-service 정지
+  3. Redis: `SCAN MATCH fds:detection:*` → `UNLINK` (공유 Redis이므로 반드시 접두어로만 지운다. `FLUSHDB` 금지)
+  4. Postgres(`fds_app`): `TRUNCATE evaluation` / `TRUNCATE alert, alert_case, notification_outbox, event_outbox`. **`rule_set`은 지우지 않는다**
+  5. 서비스 기동 → 봇 실행
+  - Kafka 토픽은 지우지 않는다. 지난 실행의 이벤트는 이미 소비됐고, 리포트는 `runId`로 거른다.
+
+- **기각**: 실행마다 `userId` 범위 바꾸기(R2)는 공유 Redis에 실행당 약 200MB가 TTL 100일 동안 쌓인다. FDS 관리자 초기화 API(R3)는 FDS에 시뮬레이션 전용 기능을 넣지 않는다는 규칙을 어긴다.
+
+### 7.6 기각한 대안
+- **traffic-bot 안에서 채점**: 상주 프로세스가 수십만 건의 상태를 계속 들고 있어야 하고(`mem_limit` 512m), 재시작하면 결과가 사라진다.
+- **수동 SQL**: 정답이 DB에 없고, FDS DB를 바깥에서 조인하면 경계를 어긴다.
+- **Kafka Connect / ksqlDB**: 홈서버에 없는 인프라라 메모리 예산을 넘는다.

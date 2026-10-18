@@ -182,7 +182,8 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
   - RF = 1 (브로커 1대), retention 7d
   - **어떤 앱보다 먼저 실행한다.** 자동 생성으로 파티션 1개짜리가 이미 생겼다면 지우고 다시 만든다 (파티션 수를 나중에 늘리면 키 순서가 깨진다)
   - 스크립트는 멱등으로 만든다 (`--if-not-exists`) + 마지막에 `--describe`로 파티션 수를 출력한다
-- [ ] `infra/compose.yaml`: 로컬 개발용 (Postgres/Redis/Kafka). 운영 인프라를 띄우는 용도가 아니다
+- [ ] `infra/compose.yaml`: 로컬 개발 + **품질 실행 환경** (Postgres/Redis/Kafka). 운영 인프라를 띄우는 용도가 아니다
+  - 기동 시 자동 초기화: `init-databases.sql` → `infra/db/<svc>/V*.sql` → `create-topics.sh`. `docker compose down -v` 후 다시 띄우면 깨끗한 상태가 된다 (SIM001 §7.5)
 - [ ] 공용 `Dockerfile`: multi-stage, `ARG MODULE`, BuildKit Gradle 캐시, **Pinpoint agent 3.1.1 포함**(`-javaagent`, `applicationName`/`agentId`/`PINPOINT_COLLECTOR_HOST`는 env)
 - [ ] `deploy/docker-compose.yml`: `fds-net` + `infra-net`(external) + Pinpoint Docker 네트워크(external), 서비스별 `mem_limit`(ADR-0008 표), 호스트 노출은 gateway만
 - [ ] `.env.example`, `deploy/.env.example`: 자격증명 키만 적는다. fallback 기본값을 두지 않는다

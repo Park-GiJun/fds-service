@@ -1,0 +1,76 @@
+# 버전은 여기 한 곳에서만 관리한다. 확정 근거는 docs/plan/M0-bootstrap.md §1.
+[versions]
+# Boot 4.1.1 BOM 이 관리하는 값과 같다. 2.4 는 ADR-0001(2.3.x) 개정 전까지 쓰지 않는다.
+kotlin = "2.3.21"
+springBoot = "4.1.1"
+springDependencyManagement = "1.1.7"
+# start.spring.io 호환표: Boot [4.0.0, 4.2.0-M1)
+springCloud = "2025.1.3"
+# Exposed 가 코루틴 1.11 API 를 부른다. Boot BOM(1.10.2)을 fds.spring-service 가 이 값으로 덮어쓴다.
+kotlinxCoroutines = "1.11.0"
+exposed = "1.5.1"
+redisson = "4.8.0"
+ktor = "3.6.0"
+# Spring 이 아닌 모듈(contracts, 시뮬레이션 앱)은 BOM 을 못 쓰므로 Boot 4.1.1 BOM 값과 같게 직접 지정한다.
+jackson = "3.1.5"
+kafka = "4.2.1"
+r2dbcPostgresql = "1.1.2.RELEASE"
+logback = "1.5.38"
+kotlinLogging = "8.0.4"
+embeddedPostgres = "2.2.2"
+kotest = "6.2.6"
+mockk = "1.14.11"
+konsist = "0.18.1"
+spotless = "8.10.4"
+ktlint = "1.8.0"
+
+[libraries]
+# ── 빌드 로직(build-logic)이 플러그인을 쓰려고 끌어오는 아티팩트 ──
+kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
+kotlin-allopen = { module = "org.jetbrains.kotlin:kotlin-allopen", version.ref = "kotlin" }
+spring-boot-gradle-plugin = { module = "org.springframework.boot:spring-boot-gradle-plugin", version.ref = "springBoot" }
+spring-dependency-management-plugin = { module = "io.spring.gradle:dependency-management-plugin", version.ref = "springDependencyManagement" }
+spotless-plugin-gradle = { module = "com.diffplug.spotless:spotless-plugin-gradle", version.ref = "spotless" }
+
+# ── BOM ──
+spring-boot-dependencies = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "springBoot" }
+spring-cloud-dependencies = { module = "org.springframework.cloud:spring-cloud-dependencies", version.ref = "springCloud" }
+kotlinx-coroutines-bom = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-bom", version.ref = "kotlinxCoroutines" }
+ktor-bom = { module = "io.ktor:ktor-bom", version.ref = "ktor" }
+
+# ── 공통 ──
+kotlin-logging = { module = "io.github.oshai:kotlin-logging-jvm", version.ref = "kotlinLogging" }
+jackson-databind = { module = "tools.jackson.core:jackson-databind", version.ref = "jackson" }
+jackson-module-kotlin = { module = "tools.jackson.module:jackson-module-kotlin", version.ref = "jackson" }
+
+# ── 영속성 (DSL 만, DAO 금지, ADR-0006) ──
+exposed-core = { module = "org.jetbrains.exposed:exposed-core", version.ref = "exposed" }
+exposed-r2dbc = { module = "org.jetbrains.exposed:exposed-r2dbc", version.ref = "exposed" }
+exposed-json = { module = "org.jetbrains.exposed:exposed-json", version.ref = "exposed" }
+exposed-java-time = { module = "org.jetbrains.exposed:exposed-java-time", version.ref = "exposed" }
+r2dbc-postgresql = { module = "org.postgresql:r2dbc-postgresql", version.ref = "r2dbcPostgresql" }
+embedded-postgres = { module = "io.zonky.test:embedded-postgres", version.ref = "embeddedPostgres" }
+
+# ── Redis (ADR-0010). starter 기본값 redisson-spring-data-41 이 Boot 4.1 과 맞아 교체하지 않는다 ──
+redisson-spring-boot-starter = { module = "org.redisson:redisson-spring-boot-starter", version.ref = "redisson" }
+
+# ── 시뮬레이션 앱 (Ktor, Spring 아님) ──
+ktor-server-core = { module = "io.ktor:ktor-server-core" }
+ktor-server-netty = { module = "io.ktor:ktor-server-netty" }
+ktor-server-content-negotiation = { module = "io.ktor:ktor-server-content-negotiation" }
+ktor-server-status-pages = { module = "io.ktor:ktor-server-status-pages" }
+ktor-server-test-host = { module = "io.ktor:ktor-server-test-host" }
+ktor-client-core = { module = "io.ktor:ktor-client-core" }
+ktor-client-cio = { module = "io.ktor:ktor-client-cio" }
+ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation" }
+ktor-serialization-jackson3 = { module = "io.ktor:ktor-serialization-jackson3" }
+kafka-clients = { module = "org.apache.kafka:kafka-clients", version.ref = "kafka" }
+logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
+
+# ── 테스트 ──
+kotest-runner-junit5 = { module = "io.kotest:kotest-runner-junit5", version.ref = "kotest" }
+kotest-assertions-core = { module = "io.kotest:kotest-assertions-core", version.ref = "kotest" }
+kotest-property = { module = "io.kotest:kotest-property", version.ref = "kotest" }
+kotest-extensions-spring = { module = "io.kotest:kotest-extensions-spring", version.ref = "kotest" }
+mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
+konsist = { module = "com.lemonappdev:konsist", version.ref = "konsist" }

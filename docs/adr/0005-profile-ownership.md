@@ -8,6 +8,7 @@ profile-service를 따로 두고 같은 토픽을 별도 consumer group으로 �
 ## 결정
 - 프로필 읽기 → 평가 → 갱신을 detection-service 한 곳에서 **userId 파티션 단위로 직렬 처리**한다.
 - 갱신은 알림 발행이 확정된 **뒤에** 원자적으로 한다 (Redisson `RBatch` 원자 모드, ADR-0010. 초안의 Lua 방식은 폐기).
+- 갱신 배치는 snapshot에 의존하지 않는 멱등 명령만 쓴다. 레이블 반영 경로가 다른 스레드에서 동시에 쓸 수 있기 때문이다 (ADR-0011).
 - 이상 판정 거래는 baseline에서 제외(PENDING)하고, 운영자 피드백으로만 포함시킨다.
 
 ## 대안

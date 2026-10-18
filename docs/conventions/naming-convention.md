@@ -171,7 +171,6 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 | `fds:detection:profile:{<userId>}:amounts` | ZSET | baseline 포함 거래 |
 | `fds:detection:profile:{<userId>}:pending` | HASH | 피드백 대기 거래 |
 | `fds:detection:profile:{<userId>}:processed` | ZSET | 멱등 체크 |
-| `fds:detection:lock:{<userId>}` | Redisson `RLock` | (필요해질 때만) 사용자 단위 처리 잠금, ADR-0010 리스크 참고 |
 
 - Caffeine 로컬 캐시 이름은 `<svc>.<entity>` (`detection.rule-set`)로 짓는다. Redis 키가 아니므로 `fds:` 접두어를 붙이지 않는다.
 

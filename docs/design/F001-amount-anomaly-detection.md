@@ -1,6 +1,6 @@
 # F001. 평소 대비 이상 금액 탐지 및 알림
 
-> 상태: Draft · 작성: 2026-10-16 · 관련 ADR: 0003, 0004, 0005, 0006, 0007, 0008
+> 상태: Draft · 작성: 2026-10-16 · 관련 ADR: 0003, 0004, 0005, 0006, 0007, 0008, 0010, 0011
 
 ## 1. 문제 정의
 
@@ -184,11 +184,12 @@ Redis 접근은 **Redisson**으로만 하고 Lua 스크립트는 쓰지 않는�
 | Key | Type | 내용 | TTL |
 |---|---|---|---|
 | `fds:detection:profile:{u}:amounts` | ZSET | score = approvedAt(epoch ms), member = `txnId:amount` — baseline 포함 거래만 | 마지막 갱신 + 100d |
-| `fds:detection:profile:{u}:pending` | HASH | txnId → `amount:approvedAt` (피드백 대기, 제외 거래) | 30d |
+| `fds:detection:profile:{u}:pending` | HASH | txnId → `amount:approvedAt` (피드백 대기, 제외 거래). **사본이다. 정본은 `evaluation.baseline_state`** (ADR-0011) | 키 단위 30d, 쓸 때마다 연장 (정리용) |
 | `fds:detection:profile:{u}:processed` | ZSET | score = 처리 시각, member = txnId — 멱등 체크 | 7d 지난 항목은 갱신 시 정리 |
 
-- 갱신은 **Redisson `RBatch`(`IN_MEMORY_ATOMIC`) 1회**로 한다: ① 윈도우 밖 제거(`removeRangeByScore`) ② 상한 `MAX_SAMPLES=500` 초과분 제거(`removeRangeByRank`, 개수는 snapshot으로 미리 계산) ③ 정상이면 `amounts`, 이상이면 `pending`에 추가 ④ `processed` 마킹 ⑤ `processed`에서 보존 기간(7일)이 지난 항목 제거(`removeRangeByScore`). 전부 반영되거나 전부 반영되지 않는다.
-- snapshot 읽기와 갱신은 한 트랜잭션이 아니다. 같은 사용자는 파티션 단위로 한 consumer가 직렬 처리하므로(ADR-0005) 그 사이에 다른 쓰기가 끼어들지 않는다.
+- 갱신은 **Redisson `RBatch`(`IN_MEMORY_ATOMIC`) 1회**로 한다: ① 윈도우 밖 제거(`removeRangeByScore`) ② 정상이면 `amounts`, 이상이면 `pending`에 추가 ③ 상한 `MAX_SAMPLES=500` 초과분 제거(`removeRangeByRank(0, -501)`, 개수를 앱이 계산하지 않는다) ④ `processed` 마킹 ⑤ `processed`에서 보존 기간(7일)이 지난 항목 제거(`removeRangeByScore`).
+- **배치에는 snapshot에 의존하지 않는 멱등 명령만 넣는다** ([ADR-0011](../adr/0011-commutative-profile-update.md)). 레이블 반영 경로(§8)가 다른 스레드에서 같은 사용자의 프로필을 동시에 바꿀 수 있고, 좀비 consumer가 같은 거래를 다시 처리할 수 있기 때문이다. 어떤 순서로 섞여도, 몇 번 반복돼도 결과가 같다.
+- 배치는 원자적이지만 롤백되지 않는다 (`MULTI/EXEC`는 명령 오류 시 나머지를 되돌리지 않고, 타임아웃이면 실행 여부를 알 수 없다). 실패하면 배치 전체를 그대로 다시 보낸다.
 - 통계(median/MAD/max)는 snapshot을 읽어 **애플리케이션에서** 계산한다. 표본이 500개 이하라 비용이 작고, 정확하고, 디버깅하기 쉽다.
 - **용량 추정**: 사용자당 최대 500 × 약 40B ≈ 20KB. 봇 사용자 1만 명이면 최대 약 200MB. 사용자 수를 크게 늘릴 때는 고정 크기 log-bucket histogram으로 바꾸는 안을 검토한다 (ADR 후보).
 - **Redis 유실 시 복구**: `evaluation` 테이블에서 최근 90일 정상 거래로 프로필을 재구성하는 배치를 둔다 (M5). 그래서 evaluation 기록이 *모든 거래*를 저장해야 한다.
@@ -220,6 +221,7 @@ CREATE TABLE evaluation (
 ) PARTITION BY RANGE (approved_at);           -- 월 단위 파티션, 보존 13개월
 
 CREATE INDEX idx_evaluation_user_approved_at ON evaluation (user_id, approved_at DESC);
+CREATE INDEX idx_evaluation_txn_id ON evaluation (txn_id);   -- 레이블 반영 경로가 txn_id만으로 조회 (ADR-0011)
 ```
 
 > **설계 수정 (2026-10-16)**: 초안은 `txn_id PRIMARY KEY` + `PARTITION BY RANGE (approved_at)`이었는데, PostgreSQL은 파티션 표의 PK·UNIQUE에 파티션 키가 없으면 **표 생성 자체를 거부**한다. 그래서 PK를 `(txn_id, approved_at)`로 바꿨다.
@@ -336,7 +338,7 @@ CREATE INDEX idx_event_outbox_status_id ON event_outbox (status, id);
 ### 7.3 `fds.alert-case.labeled.v1` (producer: alert-service, key: userId)
 `{ "caseId", "userId", "txnIds": [...], "label": "FRAUD | LEGIT", "labeledBy", "labeledAt" }`
 
-발행은 **outbox**로 한다. 레이블 저장(`alert_case` 갱신)과 `event_outbox` insert를 한 트랜잭션에 넣고, relay가 `id` 순서로 발행한 뒤(ack 대기) `SENT`로 바꾼다. relay가 발행 후 `SENT` 갱신 전에 죽으면 같은 이벤트가 다시 나갈 수 있으므로 detection의 소비는 멱등이어야 한다 (eventId 기준). detection 쪽 반영 방식은 §12 #8.
+발행은 **outbox**로 한다. 레이블 저장(`alert_case` 갱신)과 `event_outbox` insert를 한 트랜잭션에 넣고, relay가 `id` 순서로 발행한 뒤(ack 대기) `SENT`로 바꾼다. relay가 발행 후 `SENT` 갱신 전에 죽으면 같은 이벤트가 다시 나갈 수 있으므로 detection의 소비는 멱등이어야 한다 (eventId 기준). detection 쪽 반영 방식은 §8 "레이블 반영 경로".
 
 ### 7.4 `sim.ground-truth.recorded.v1` (producer: traffic-bot, key: userId)
 `{ "txnId", "scenario": "SPIKE_10X | NORMAL | DRIFT | COLD_LARGE | LEGIT_BIG_PURCHASE", "expectedAnomaly": true }`
@@ -356,6 +358,19 @@ FDS 서비스는 **이 토픽을 절대 구독하지 않는다** (정답 유출 
 핵심 불변식: **프로필 갱신(⑤)은 알림 발행(④)이 확정된 뒤에만 한다.** 순서가 바뀌면 "프로필은 반영됐는데 알림은 유실"되는 구간이 생긴다.
 
 ruleSetVersion이 재처리 중간에 바뀌는 경우: alertId가 달라져 중복 알림이 생길 수 있다. 드물고 운영자가 인지할 수 있는 수준이라 허용한다.
+
+**레이블 반영 경로** (`fds.alert-case.labeled.v1`, [ADR-0011](../adr/0011-commutative-profile-update.md)): `txnIds`의 거래마다
+
+| 단계 | 조건 | 동작 |
+|---|---|---|
+| 1 | `evaluation` 행이 없다 | 거래 평가가 ③ 전 → 재시도 가능 예외 (DLT 아님) |
+| 2 | `baseline_state ≠ PENDING` | 이미 반영됨 → skip |
+| 3 | `PENDING`인데 `processed`에 없다 | 거래 평가가 ⑤ 전 → 재시도 가능 예외. 지금 반영하면 뒤이은 pending.put이 거래를 pending에 되돌린다 |
+| 4 | `PENDING` + `processed`에 있음 | Redis 배치: `pending.remove` + (LEGIT) `amounts.add` + rank 트림. 금액·`approvedAt`은 evaluation에서 읽는다 |
+| 5 | 4 성공 후 | `baseline_state`를 `INCLUDED`/`EXCLUDED`로 (`WHERE baseline_state = 'PENDING'`) |
+| 6 | 모든 txnId 완료 | offset ack |
+
+Redis(4)를 DB(5)보다 먼저 한다. 반대면 5 직후 장애 시 재처리가 2에서 skip해 Redis에 반영되지 않는다. 재시도가 길어지면 거래 평가 경로와 같은 규칙으로 pause한다.
 
 **alert-service**: `alert` insert + 케이스 병합 판정(DB 조회, §6.3) + `alert_case` upsert + `notification_outbox` insert를 **한 DB 트랜잭션**(`TransactionPort.write { }`)으로 처리한 뒤 offset을 커밋한다. 운영자 레이블도 `alert_case` 갱신 + `event_outbox` insert를 한 트랜잭션으로 한다 (§7.3). 발송은 outbox relay가 따로 한다. 그래서 Slack이 죽어도 consumer는 막히지 않고, 발송은 재시도된다 (지수 백오프, 최대 attempts 후 FAILED + metric).
 
@@ -403,4 +418,5 @@ ruleSetVersion이 재처리 중간에 바뀌는 경우: alertId가 달라져 중
 | 5 | 임계값(k, Z_TH, FLOOR) 초기값의 타당성 | M4 리포트로 보정 |
 | 6 | Pinpoint 첫 연동 (JDK 25 지원 여부), Ktor/coroutine trace 연속성 | M0~M1에서 확인 |
 | 7 | ~~케이스 병합 키~~ | 결정됨 (2026-10-18): 사용자 + 대표 룰(`primaryRuleId`), cooldown은 DB로 판정 (§6.3, §7.2) |
-| 8 | detection의 레이블 반영이 거래 평가와 같은 사용자 프로필을 동시에 갱신하는 문제 (`labeled.v1` 3파티션 vs `authorized.v1` 12파티션) | 검토 중 |
+| 8 | ~~레이블 반영과 거래 평가의 동시 갱신~~ | 결정됨 (2026-10-18): snapshot 비의존 멱등 명령 + 레이블 경로 순서 규칙 ([ADR-0011](../adr/0011-commutative-profile-update.md)) |
+| 9 | ~~pending TTL 만료 뒤의 LEGIT 레이블~~ | 결정됨 (2026-10-18): pending의 정본은 evaluation. Redis TTL은 정리용 ([ADR-0011](../adr/0011-commutative-profile-update.md)) |

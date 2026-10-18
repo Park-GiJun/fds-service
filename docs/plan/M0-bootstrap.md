@@ -166,7 +166,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 | **S4** | Config Server + Bus(Kafka) refresh | `config-repo`에서 `fds.rules.amount.k` 값 변경 → `busrefresh` → `@ConfigurationProperties` 값이 재시작 없이 바뀐다 | 재기동 방식으로 운영 (룰 hot-reload는 M5에서 다른 방식으로) |
 | **S5** | Kafka trace 전파 | producer와 consumer가 Pinpoint에서 한 trace로 이어진다 | `txnId` MDC 상관관계 로그만으로 운영 (overview §7) |
 | **S6** | N100 메모리 실측 | platform 3종 + hello-service 기동 후 RSS 측정, `mem_limit` 초안 확정 | ADR-0008 리스크 대응 (Gateway를 M3로 미루는 등) |
-| **S7** | Redisson + Boot 4.1 + 코루틴 | ① `RBatch(IN_MEMORY_ATOMIC)`로 ZSET·HASH 4개 명령 실행 중 강제로 실패시키면 **아무것도 반영되지 않는다** ② async API를 `await()`로 써도 이벤트 루프 블로킹 경고가 없다 ③ 사용자 1만 명 프로필 갱신 p99 측정 | ADR-0010 재검토 (예: 키 하나에 직렬화한 프로필을 `RBucket`으로 통째로 저장) |
+| **S7** | Redisson + Boot 4.1 + 코루틴 | ① `RBatch(IN_MEMORY_ATOMIC)`: EXEC 전 연결이 끊기면 아무것도 반영되지 않는다 / 명령 하나가 오류를 내면 나머지가 어떻게 되는지 기록 / 같은 배치를 두 번 보내도 결과가 같다 / `removeRangeByRank(0, -501)`이 500개 이하에서 아무것도 지우지 않는다 (ADR-0011) ② async API를 `await()`로 써도 이벤트 루프 블로킹 경고가 없다 ③ 사용자 1만 명 프로필 갱신 p99 측정 | ADR-0010 재검토 (예: 키 하나에 직렬화한 프로필을 `RBucket`으로 통째로 저장) |
 
 > S3은 F001의 정합성(ADR-0005: userId 직렬 처리, F001 §8: 처리 후 ack)이 그대로 기대는 부분이다. **가장 꼼꼼하게** 본다.
 

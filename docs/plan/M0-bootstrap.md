@@ -107,19 +107,21 @@ lab-server 값을 출발점으로 쓰고, **최신 patch를 확인해서 고정�
 
 ## 2. Gradle 골격
 
-> 두 번에 나눈다. **2a**: `fds.kotlin`, `fds.ktor-app`, `fds.testing`과 contracts·fake-pg 모듈만 (fake-pg를 먼저 만들기 위해). **2b**: `fds.spring-service`, `fds.domain`, 나머지 빈 모듈, Konsist.
+> 2a·2b를 한 번에 만들었다 (2026-10-18, Claude 작성). 전체 `./gradlew build` 통과, 경고 없음. 남은 것은 Konsist 규칙뿐이다.
+> 로컬 실행: `JAVA_HOME`을 JDK 25로 두고 `./gradlew build` (데몬은 `gradle-daemon-jvm.properties`가 25로 고정).
 
-- [ ] 루트 `settings.gradle.kts`: 모듈 include, `includeBuild("build-logic")`
-- [ ] `gradle/gradle-daemon-jvm.properties`: `toolchainVersion=25`
-- [ ] `gradle.properties`: configuration cache, parallel
-- [ ] `build-logic/` convention plugins
-  - [ ] `fds.kotlin`: toolchain 25, `-Xjsr305=strict`, JUnit Platform, **Spotless + ktlint(`ktlint_official`)**, `check` → `spotlessCheck`
-  - [ ] `fds.spring-service`: Boot + dependency-management + Spring Cloud BOM + coroutines override + Eureka/Config client
-  - [ ] `fds.domain`: 순수 Kotlin. **Spring 의존을 넣으면 빌드가 실패하게** 한다
-  - [ ] `fds.ktor-app`: Ktor server/client, application plugin
-  - [ ] `fds.testing`: Kotest(+ kotest-property, kotest-extensions-spring), MockK, Konsist
-- [ ] 루트 `.editorconfig` (내용은 `docs/conventions/code-convention.md` §1)
-- [ ] 빈 모듈 생성 (디렉터리 + `build.gradle.kts`만)
+- [x] 루트 `settings.gradle.kts`: 모듈 include, `includeBuild("build-logic")`. Gradle wrapper 9.3.1
+- [x] `gradle/gradle-daemon-jvm.properties`: `toolchainVersion=25`
+- [x] `gradle.properties`: configuration cache, parallel, build cache
+- [x] `build-logic/` convention plugins (version catalog는 `FdsCatalog.kt`로 이름 조회)
+  - [x] `fds.kotlin`: toolchain 25, `-Xjsr305=strict`, JUnit Platform, **Spotless + ktlint(`ktlint_official`)**, `check` → `spotlessCheck`. group을 경로에서 계산 (naming §3)
+  - [x] `fds.spring-service`: Boot + dependency-management + Spring Cloud BOM + coroutines override + actuator · kotlin-logging. bootJar 이름 = 모듈 이름
+    - **Eureka/Config client와 웹 스택은 모듈 build에서 고른다.** discovery-server(Eureka 서버, servlet)는 client도 webflux도 쓰지 않기 때문이다
+  - [x] `fds.domain`: 순수 Kotlin. Spring·Exposed·Kafka·Jackson이 **컴파일 클래스패스**에 들어오면 빌드 실패 (실제로 넣어 보고 실패하는 것을 확인)
+  - [x] `fds.ktor-app`: Ktor server(Netty) + `ktor-serialization-jackson3` + logback, application plugin. client는 traffic-bot build에서 추가
+  - [x] `fds.testing`: Kotest(+ kotest-property), MockK, Konsist. `kotest-extensions-spring`은 `fds.spring-service`에서 추가
+- [x] 루트 `.editorconfig` (내용은 `docs/conventions/code-convention.md` §1)
+- [x] 빈 모듈 생성: `build.gradle.kts` + 진입점(`@SpringBootApplication` / Ktor `main`) + 헥사고날 패키지 디렉터리(`.gitkeep`). `simulation/quality-report`는 M4에서 추가
   ```
   platform/{discovery-server, config-server, api-gateway}
   services/{detection-service, alert-service}/{domain, app}

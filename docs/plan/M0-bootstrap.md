@@ -157,12 +157,12 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 
 ## 4. `libs/contracts` (서비스 간 약속만)
 
-- [ ] `FdsTopics`: `payment.transaction.authorized.v1`, `fds.alert.raised.v1`, `fds.alert-case.labeled.v1`, `sim.ground-truth.recorded.v1`, `sim.run.started.v1`, DLT 접미사 규칙
-- [ ] `EventEnvelope<T>`: `eventId`, `eventType`, `schemaVersion`, `occurredAt`, `producer`, `payload`
-- [ ] value class: `UserId`, `TxnId`, `Money(amount: Long, currency)` (음수 금지는 생성 시 검증)
-- [ ] `TransactionAuthorizedV1` 페이로드 (F001 §7.1). 나머지 페이로드는 M2/M3에서 추가한다
-- [ ] JSON 스냅샷 테스트 기반: 직렬화 결과를 파일로 고정하고, 필드를 삭제하거나 이름을 바꾸면 실패하게 한다 (ADR-0007)
-- [ ] **`ContractJson`**: Jackson 3 매퍼 설정 하나 (`Instant`는 ISO-8601 문자열, 모르는 필드 무시, enum은 이름). FDS 서비스와 시뮬레이션 앱이 모두 이것으로 직렬화한다 (ADR-0007). contracts는 Jackson만 의존하고 Spring·Kafka·R2DBC는 의존하지 않는다
+- [x] `FdsTopics`: `payment.transaction.authorized.v1`, `fds.alert.raised.v1`, `fds.alert-case.labeled.v1`, `sim.ground-truth.recorded.v1`, `sim.run.started.v1`, DLT 접미사 규칙
+- [x] `EventEnvelope<T>`: `eventId`, `eventType`, `schemaVersion`, `occurredAt`, `producer`, `payload`
+- [x] value class: `UserId`, `TxnId`(JSON은 문자열 그대로), `Money(amount: Long, currency)` (음수 금지·통화 코드는 생성 시 검증). 파티션 수 `FdsTopics.PARTITIONS`도 contracts에 둔다 (기동 시 토픽 검증과 `create-topics.sh`의 기준)
+- [x] `TransactionAuthorizedV1` 페이로드 (F001 §7.1). 나머지 페이로드는 M2/M3에서 추가한다
+- [x] JSON 스냅샷 테스트 기반 (`src/test/resources/snapshots/<topic>.json`, F001 §7.1 예시를 손으로 고정): 직렬화 결과를 파일로 고정하고, 필드를 삭제하거나 이름을 바꾸면 실패하게 한다 (ADR-0007)
+- [x] **`ContractJson`**: Jackson 3 매퍼 설정 하나 (`Instant`는 ISO-8601 문자열, 모르는 필드 무시, enum은 이름). FDS 서비스와 시뮬레이션 앱이 모두 이것으로 직렬화한다 (ADR-0007). contracts는 Jackson만 의존하고 Spring·Kafka·R2DBC는 의존하지 않는다
 - [ ] Spring/Kafka 의존이 없는지 Konsist로 확인
 
 ## 5. platform 3종
@@ -200,17 +200,19 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [ ] `infra/db/README.md`: 적용 순서와 방법 (사람이 직접 적용)
 - [ ] `infra/db/<service>/V1__init.sql`: `processed_event` 베이스라인만 (도메인 표는 M1~M3)
 - [ ] **(7a)** `infra/db/fake-pg/V1__payment.sql`: `payment` 표 (SIM001 §6.1). fake-pg보다 먼저 홈서버와 로컬에 적용한다
-- [ ] `infra/kafka/create-topics.sh`: 토픽을 **명시적으로 생성** (자동 생성에 기대지 않는다)
+- [x] `infra/kafka/create-topics.sh`: 토픽을 **명시적으로 생성** (자동 생성에 기대지 않는다). 2026-10-18 작성, **홈서버에는 아직 실행하지 않음**
+  - DLT는 FDS 서비스가 구독하는 토픽(authorized, alert.raised, labeled)에만 만든다. `sim.*`은 quality-report가 읽기만 하고 bus는 Spring Cloud Bus용이라 DLT가 없다
   - `payment.transaction.authorized.v1` 파티션 12, `fds.alert.raised.v1` 6, `fds.alert-case.labeled.v1` 3, `sim.ground-truth.recorded.v1` 6, `sim.run.started.v1` 1, `fds.platform.bus` 1, 각 `.DLT`
   - **`.DLT`는 원본과 같은 파티션 수로 만든다.** `DeadLetterPublishingRecoverer`는 기본적으로 원본과 같은 파티션 번호로 보내므로, DLT 파티션이 더 적으면 발행이 실패한다
   - RF = 1 (브로커 1대), retention 7d
   - **어떤 앱보다 먼저 실행한다.** 자동 생성으로 파티션 1개짜리가 이미 생겼다면 지우고 다시 만든다 (파티션 수를 나중에 늘리면 키 순서가 깨진다)
   - 스크립트는 멱등으로 만든다 (`--if-not-exists`) + 마지막에 `--describe`로 파티션 수를 출력한다
-- [ ] `infra/compose.yaml`: 로컬 개발 + **품질 실행 환경** (Postgres/Redis/Kafka). 운영 인프라를 띄우는 용도가 아니다
+- [x] `infra/compose.yaml`: 로컬 개발 + **품질 실행 환경** (Postgres/Redis/Kafka). 운영 인프라를 띄우는 용도가 아니다
   - 기동 시 자동 초기화: `init-databases.sql` → `infra/db/<svc>/V*.sql` → `create-topics.sh`. `docker compose down -v` 후 다시 띄우면 깨끗한 상태가 된다 (SIM001 §7.5)
+  - 2026-10-18 작성. `docker compose config` 검증만 했고 **실제 기동 검증은 아직**이다. 값은 `infra/.env`(`infra/.env.example` 참고). 로컬 Kafka는 자동 토픽 생성을 끈다
 - [ ] 공용 `Dockerfile`: multi-stage, `ARG MODULE`, BuildKit Gradle 캐시, **Pinpoint agent 3.1.1 포함**(`-javaagent`, `applicationName`/`agentId`/`PINPOINT_COLLECTOR_HOST`는 env)
 - [ ] `deploy/docker-compose.yml`: `fds-net` + `infra-net`(external) + Pinpoint Docker 네트워크(external), 서비스별 `mem_limit`(ADR-0008 표), 호스트 노출은 gateway만
-- [ ] `.env.example`, `deploy/.env.example`: 자격증명 키만 적는다. fallback 기본값을 두지 않는다
+- [ ] `.env.example`, `deploy/.env.example`: 자격증명 키만 적는다. fallback 기본값을 두지 않는다 (로컬 compose용 `infra/.env.example`은 작성함)
 
 ## 8. 스파이크 결과 기록
 

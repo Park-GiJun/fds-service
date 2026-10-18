@@ -1,0 +1,33 @@
+# S3 스파이크 전용 설정. 로컬 compose(infra/compose.yaml)에 붙는다. Config Server 를 쓰지 않는다.
+spring:
+  application:
+    name: spike-s3
+  main:
+    web-application-type: none
+  kafka:
+    bootstrap-servers: localhost:9094
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      properties:
+        allow.auto.create.topics: false
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+    listener:
+      concurrency: 2 # = 파티션 수
+
+fds:
+  db:
+    url: r2dbc:postgresql://localhost:5432/fds_spike
+    username: fds_app
+    password: ${SPIKE_DB_PASSWORD}
+    pool-size: 4
+
+logging:
+  level:
+    org.apache.kafka: WARN

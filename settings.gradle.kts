@@ -29,3 +29,6 @@ include("services:alert-service:domain", "services:alert-service:app") // 알림
 include("simulation:fake-pg") // 가짜 결제 승인, 승인 이벤트 발행.  19320 / fds_fakepg
 include("simulation:traffic-bot") // 가상 사용자·거래·시나리오·정답.  19322
 // simulation:quality-report 는 M4 에서 추가한다 (SIM001 §7)
+
+// ── 스파이크 (M0 §6, 결과 기록 후 삭제) ──
+include("spike:kafka-listener") // S3: spring-kafka suspend 리스너 + MANUAL ack

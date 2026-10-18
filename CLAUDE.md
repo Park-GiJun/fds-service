@@ -112,18 +112,19 @@ DB 접근은 **Exposed DSL 하나**로 한다. 리포지토리 인터페이스, 
 - **Caffeine은 로컬 캐시 전용이다.** 지출 프로필, 멱등 이력, cooldown처럼 정합성이 필요한 상태에는 쓰지 않는다 (룰셋 스냅샷 같은 읽기 위주 데이터에만).
 - **이름을 새로 지을 때는 먼저 `naming-convention.md` §1 용어집을 본다.** 용어집에 없는 개념이면 용어집에 먼저 추가한다 (예: 사용자는 `User`이고 `Customer`/`Member`는 쓰지 않는다).
 
-## 공유 모듈 두 개: `shared`와 `contracts`를 섞지 않는다
+## 공유 모듈 세 개: `kernel` · `shared` · `contracts`를 섞지 않는다
 
 | 모듈 | 담는 것 | 담지 않는 것 |
 |---|---|---|
-| `libs/shared` | 기술 공통: `TransactionPort`, Exposed 헬퍼, `ConstraintViolations`, sealed `DomainException` 카테고리, 공통 Kafka 기반(에러 핸들러, DLT), testFixtures `TestDatabase` | 도메인 지식 일체 |
+| `libs/kernel` | **순수 Kotlin**: sealed `DomainException` 카테고리와 `ErrorCode`. domain 모듈이 의존해도 되는 유일한 공유 모듈(contracts 제외) | 어떤 라이브러리 의존도 (Spring·Exposed·Kafka·Jackson 전부 금지) |
+| `libs/shared` | 기술 공통: `TransactionPort`, Exposed 헬퍼, `ConstraintViolations`, `GlobalExceptionHandler`, 공통 Kafka 기반(에러 핸들러, DLT, 토픽 검증), testFixtures `TestDatabase`. Spring 기능은 자동 설정으로 붙는다 | 도메인 지식 일체. domain 모듈은 shared 에 의존하지 않는다 |
 | `libs/contracts` | 서비스 간 **약속**: `FdsTopics`, envelope, 페이로드, 여러 서비스가 같은 뜻으로 쓰는 값(`UserId`, `TxnId`, `Money`), JSON 매퍼 설정 `ContractJson` (Jackson 의존은 허용) | Spring·R2DBC·Kafka 의존성, 한 서비스 안에서만 쓰는 값 |
 
 무언가를 넣고 싶어지면 **"두 서비스 사이의 약속인가, 한 서비스의 사정인가"** 를 먼저 따진다.
 
 ### 예외: HTTP status는 카테고리가 정한다
 
-- 서비스 예외는 `shared`의 sealed `DomainException` 카테고리(`Validation` 400, `Unauthorized` 401, `Forbidden` 403, `NotFound` 404,
+- 서비스 예외는 `libs/kernel`의 sealed `DomainException` 카테고리(`Validation` 400, `Unauthorized` 401, `Forbidden` 403, `NotFound` 404,
   `Conflict` 409, `Locked` 423, `Unavailable` 503) 중 하나를 상속한다. `RuntimeException`을 직접 상속하지 않는다.
 - 에러코드 enum은 서비스마다 하나(`DetectionErrorCode`, `AlertErrorCode`)씩 두고, enum에 HTTP status를 넣지 않는다.
 
@@ -136,7 +137,7 @@ fds-service/
 ├─ platform/                  discovery-server · config-server · api-gateway
 ├─ services/<svc>/{domain,app}
 ├─ simulation/                fake-pg · traffic-bot (Ktor) · quality-report (일회성 CLI)
-├─ libs/                      shared · contracts
+├─ libs/                      kernel · shared · contracts
 ├─ config-repo/               Config Server 백엔드 (application.yml = 공통, <svc>.yml = 포트/DB/group-id)
 ├─ infra/                     init-databases.sql · db/<svc>/V*.sql · kafka/create-topics.sh · compose.yaml(로컬 개발 + 품질 실행, SIM001 §7.5)
 ├─ deploy/                    docker-compose.yml · .env.example (실제 .env는 미추적)

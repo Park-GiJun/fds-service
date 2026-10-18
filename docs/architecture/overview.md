@@ -116,9 +116,10 @@ services/detection-service/
 세부 네이밍과 코드 규칙은 [`docs/conventions/code-convention.md`](../conventions/code-convention.md)에 있다 (lab-server 컨벤션 승계).
 
 - `domain`을 **별도 Gradle 모듈**로 떼면 Spring 의존이 컴파일 단계에서 막힌다. 패키지 규칙(adapter→application→domain 방향)은 **Konsist 테스트**로 강제한다.
-- 공유 모듈은 둘이고, 섞지 않는다 (lab-server 규칙을 승계).
+- 공유 모듈은 셋이고, 섞지 않는다 (lab-server 규칙 승계 + domain 모듈 분리 때문에 kernel 추가).
   - `libs/contracts`: 토픽 이름 + 페이로드 + 여러 서비스가 같은 뜻으로 쓰는 값(`UserId`, `Money`). Spring/Kafka 의존 금지.
-  - `libs/shared`: 기술 공통 (`TransactionPort`, Exposed 헬퍼, 예외 카테고리, 공통 yml). 도메인 지식 금지.
+  - `libs/kernel`: 순수 Kotlin 예외 카테고리(`DomainException`, `ErrorCode`). domain 모듈이 shared 없이 서비스 예외를 상속하려고 분리했다 (2026-10-18).
+  - `libs/shared`: 기술 공통 (`TransactionPort`, Exposed 헬퍼, `GlobalExceptionHandler`, Kafka 기반). 도메인 지식 금지. domain 모듈은 의존하지 않는다.
   - 무언가를 넣고 싶을 때는 "두 서비스 사이의 약속인가, 한 서비스의 사정인가"를 먼저 따진다.
 
 ### 저장소(monorepo) 레이아웃
@@ -130,7 +131,7 @@ fds-service/
 ├── platform/{config-server, discovery-server, api-gateway}
 ├── services/{detection-service, alert-service}/{domain, app}
 ├── simulation/{fake-pg, traffic-bot, quality-report}   # quality-report: 일회성 CLI (상주 서비스 아님)
-├── libs/{shared, contracts}     # shared: 기술 공통(TransactionPort, 예외 카테고리 …) / contracts: 토픽·페이로드·공유 값 타입(UserId, Money …)
+├── libs/{kernel, shared, contracts}   # kernel: 예외 카테고리(순수) / shared: 기술 공통(TransactionPort …) / contracts: 토픽·페이로드·공유 값 타입
 ├── config-repo/                 # Config Server git backend (search-paths)
 ├── infra/{init-databases.sql, db/<service>/V*.sql, kafka/create-topics.sh, compose.yaml(로컬 개발 + 품질 실행)}
 ├── deploy/{docker-compose.yml, .env.example}

@@ -126,7 +126,7 @@ lab-server 값을 출발점으로 쓰고, **최신 patch를 확인해서 고정�
   platform/{discovery-server, config-server, api-gateway}
   services/{detection-service, alert-service}/{domain, app}
   simulation/{fake-pg, traffic-bot}
-  libs/{shared, contracts}
+  libs/{kernel, shared, contracts}
   ```
 - [ ] Konsist 규칙 (`libs/shared` testFixtures 또는 루트 테스트 모듈)
   - `..domain..`은 `org.springframework`, `org.jetbrains.exposed`, `org.apache.kafka`를 import하지 않는다
@@ -140,20 +140,23 @@ lab-server 값을 출발점으로 쓰고, **최신 patch를 확인해서 고정�
 
 lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는다.** 하나씩 이해하면서 다시 쓴다.
 
-- [ ] `TransactionPort` (`write { }` / `read { }`, 중첩되면 바깥 트랜잭션에 합류)
-- [ ] `ExposedDatabases.connect()`: 기동 시 메타데이터 warm-up, **재시도 1회 고정**
-- [ ] Exposed 헬퍼: `instant` 컬럼, `jsonbOf`
-- [ ] `ConstraintViolations.nameOf(e)`: 제약 이름으로 판별
-- [ ] `DomainException` sealed + 카테고리(400/401/403/404/409/423/503), `GlobalExceptionHandler`
-- [ ] `PersistenceConfig` 템플릿 (풀, `R2dbcDatabase`, `TransactionPort` 빈). 접속 정보 키는 `fds.db.*`
-- [ ] testFixtures `TestDatabase.migrated("<service>")`: embedded-postgres에 `infra/db/<service>/` 적용
-- [ ] 공통 Kafka 기반
-  - [ ] `ConcurrentKafkaListenerContainerFactory`: `AckMode.MANUAL`, concurrency는 설정값
-  - [ ] `DefaultErrorHandler` (지수 백오프) + `DeadLetterPublishingRecoverer` → `{topic}.DLT`
-  - [ ] "재시도 대상이 아닌 예외"(계약 위반) 분류
-  - [ ] consumer `allow.auto.create.topics=false`
-  - [ ] **기동 시 토픽 검증**: AdminClient로 서비스가 쓰는 토픽의 존재 여부와 파티션 수를 확인하고, 없거나 다르면 부팅 실패 (브로커 자동 생성 대비, ADR-0008)
-  - [ ] 소비자 멱등 처리 기반 자리 (processed_event 테이블 또는 Redis, 서비스가 선택). 이름에 `Processor` 접미사는 쓰지 않는다 (naming §2.2)
+> 2026-10-18 Claude 작성 (사용자 요청). 테스트 9개 통과(embedded-postgres). Spring 쪽은 **자동 설정**(`META-INF/spring/...AutoConfiguration.imports`)으로 서비스에 붙는다 — 서비스의 컴포넌트 스캔(`com.gijun.fds.<svc>`) 밖이라서다.
+> 자동 설정이 실제 Spring 컨텍스트에서 동작하는지는 S3 스파이크 앱에서 확인한다.
+
+- [x] `TransactionPort` (`write { }` / `read { }`, 중첩되면 바깥 트랜잭션에 합류) — `shared.application.port.outbound`. 중첩 합류·롤백 테스트 통과
+- [x] `ExposedDatabases.connect()`: 기동 시 메타데이터 warm-up, **재시도 1회 고정** — 블록 예외 시 1회만 실행되는 것 확인 (S2 통과 기준 ③)
+- [x] Exposed 헬퍼: `instant` 컬럼(TIMESTAMPTZ↔Instant, 마이크로초 왕복 확인), `jsonbOf`(서비스의 Jackson 매퍼를 받는다)
+- [x] `ConstraintViolations.nameOf(e)`: 제약 이름으로 판별 — 진짜 UNIQUE 위반으로 확인
+- [x] `DomainException` sealed + 카테고리(400/401/403/404/409/423/503) + `ErrorCode` 인터페이스 — **`libs/kernel`로 분리** (domain 모듈이 shared 없이 상속하도록, 2026-10-18 결정). `GlobalExceptionHandler`는 shared(+ `ApiResponse` 봉투). 리액티브 웹 앱에만 자동 등록
+- [x] `PersistenceConfig` → `FdsPersistenceAutoConfiguration`: `fds.db.url`이 있을 때만 풀·`R2dbcDatabase`·`TransactionPort` 빈. `FdsDbProperties`는 `r2dbc:postgresql://`만 받는다
+- [x] testFixtures `TestDatabase.migrated("<service>")`: embedded-postgres에 `infra/db/<service>/` 적용 (+ shared 자체 테스트용 `withSchema(...)`)
+- [x] 공통 Kafka 기반 (`FdsKafkaAutoConfiguration`)
+  - [x] `AckMode.MANUAL`: 리스너 팩토리를 새로 만들지 않고 Boot 기본 팩토리에 `ContainerCustomizer`로 **코드에서 강제**. concurrency는 `spring.kafka.listener.concurrency` 설정값
+  - [x] `DefaultErrorHandler` (지수 백오프 500ms×2, 최대 10s, 5회) + `DeadLetterPublishingRecoverer` → `{topic}.DLT`. Boot 기본 팩토리가 `CommonErrorHandler` 빈을 자동으로 쓴다
+  - [x] "재시도 대상이 아닌 예외" 분류: `NonRetryableRecordException`(+ `ContractViolationException`) → 바로 DLT. `InfrastructureUnavailableException` → DLT 없이 5초 간격 무한 재시도(그 파티션은 멈춘다, 불변식 5)
+  - [ ] consumer `allow.auto.create.topics=false` — config-repo 공통 yml 에 둔다 (§5)
+  - [x] **기동 시 토픽 검증**: `KafkaTopicVerifier`. 서비스가 `RequiredTopics` 빈(`FdsTopics.PARTITIONS`에서 고름)을 정의하면 `KafkaAdmin`으로 존재·파티션 수를 확인하고 다르면 부팅 실패. shared 는 토픽 이름을 모른다
+  - [ ] 소비자 멱등 처리 기반 자리 (processed_event 테이블 또는 Redis, 서비스가 선택). 이름에 `Processor` 접미사는 쓰지 않는다 (naming §2.2) — 서비스 구현(M2·M3) 때
 
 ## 4. `libs/contracts` (서비스 간 약속만)
 

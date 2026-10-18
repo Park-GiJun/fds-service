@@ -15,27 +15,34 @@
 - [ ] Pinpoint UI에서 `gateway → hello-service` HTTP trace와 `producer → consumer` Kafka trace가 보인다 (또는 ADR-0001을 개정했다).
 - [ ] §6 스파이크 S1~S7의 결과가 이 문서 §8에 기록되어 있고, 영향받는 ADR이 갱신되어 있다.
 - [ ] 스파이크용 코드(`hello-service` 등)는 삭제했거나 `spike/`로 격리해서 M1 코드와 섞이지 않는다.
+- [ ] **fake-pg (§10)**: curl 결제 요청 → `payment.transaction.authorized.v1`에 이벤트가 쌓이고, 같은 `Idempotency-Key`로 다시 보내면 같은 `txnId`가 돌아온다. 이벤트 JSON이 contracts 스냅샷과 같다.
 
 ## 진행 순서
 
 ```mermaid
 flowchart LR
-  A["0 인프라 사전 확인"] --> B["1 버전 확정"]
-  B --> C["2 Gradle 골격"]
-  C --> D["3 libs/shared"]
-  C --> E["4 libs/contracts"]
-  C --> F["5 platform 3종"]
+  A["0 인프라 확인 ✅<br/>DB·롤 생성 ✅"] --> B["1 버전 확정"]
+  B --> C1["2a 최소 플러그인<br/>kotlin · ktor-app · testing"]
+  C1 --> E["4 contracts 최소분<br/>+ ContractJson"]
+  C1 --> G1["7a 토픽 스크립트 · 로컬 compose<br/>fake-pg 마이그레이션"]
+  E --> P["10 fake-pg"]
+  G1 --> P
+  P --> C2["2b spring-service · domain<br/>+ Konsist"]
+  C2 --> D["3 libs/shared"]
+  C2 --> F["5 platform 3종"]
   D --> S2["S2 Exposed"]
   D --> S3["S3 spring-kafka"]
+  D --> S7["S7 Redisson"]
   F --> S4["S4 Config/Bus"]
   F --> S1["S1 Pinpoint"]
   S1 --> S5["S5 Kafka trace"]
   S3 --> S5
-  F --> G["7 infra/deploy"]
-  G --> S6["S6 메모리 실측"]
+  F --> G2["7b 배포 (Dockerfile · deploy)"]
+  G2 --> S6["S6 메모리 실측"]
 ```
 
-3·4·5는 서로 독립이라 병렬로 진행할 수 있다. 스파이크는 각각의 선행 작업이 끝나는 대로 바로 돌린다.
+**fake-pg를 M1에서 앞당겼다 (2026-10-18).** 모든 흐름의 출발점이라, 먼저 있으면 S3·S5 같은 스파이크를 실제 이벤트로 돌릴 수 있다. fake-pg는 Ktor 앱이라 Spring 쪽 스파이크(S2·S3·S4·S7)의 결과와 무관하다. S1이 실패해도 toolchain 값만 바뀐다.
+3(shared)과 5(platform)는 서로 독립이라 병렬로 진행할 수 있다. 스파이크는 각각의 선행 작업이 끝나는 대로 바로 돌리고, 우선순위는 S3 → S7 → S2 → S1·S5 → S4·S6이다.
 
 ---
 
@@ -89,6 +96,8 @@ lab-server 값을 출발점으로 쓰고, **최신 patch를 확인해서 고정�
 
 ## 2. Gradle 골격
 
+> 두 번에 나눈다. **2a**: `fds.kotlin`, `fds.ktor-app`, `fds.testing`과 contracts·fake-pg 모듈만 (fake-pg를 먼저 만들기 위해). **2b**: `fds.spring-service`, `fds.domain`, 나머지 빈 모듈, Konsist.
+
 - [ ] 루트 `settings.gradle.kts`: 모듈 include, `includeBuild("build-logic")`
 - [ ] `gradle/gradle-daemon-jvm.properties`: `toolchainVersion=25`
 - [ ] `gradle.properties`: configuration cache, parallel
@@ -140,6 +149,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [ ] value class: `UserId`, `TxnId`, `Money(amount: Long, currency)` (음수 금지는 생성 시 검증)
 - [ ] `TransactionAuthorizedV1` 페이로드 (F001 §7.1). 나머지 페이로드는 M2/M3에서 추가한다
 - [ ] JSON 스냅샷 테스트 기반: 직렬화 결과를 파일로 고정하고, 필드를 삭제하거나 이름을 바꾸면 실패하게 한다 (ADR-0007)
+- [ ] **`ContractJson`**: Jackson 3 매퍼 설정 하나 (`Instant`는 ISO-8601 문자열, 모르는 필드 무시, enum은 이름). FDS 서비스와 시뮬레이션 앱이 모두 이것으로 직렬화한다 (ADR-0007). contracts는 Jackson만 의존하고 Spring·Kafka·R2DBC는 의존하지 않는다
 - [ ] Spring/Kafka 의존이 없는지 Konsist로 확인
 
 ## 5. platform 3종
@@ -172,10 +182,11 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 
 ## 7. infra / deploy
 
-- [ ] (선행, 사용자가 직접) 기존 `fds_transaction`, `fds_alert` 삭제 → `fds_app` 롤 생성 (ADR-0008)
-- [ ] `infra/init-databases.sql`: `fds_detection`, `fds_alert`, `fds_fakepg` (이미 있으면 건너뛰기). 실행 계정은 `-U $DB_ADMIN_USER` (`postgres` 롤 없음). owner는 `fds_app`
+- [x] (선행) 기존 `fds_transaction`, `fds_alert` 삭제 → `fds_app` 롤 생성 (ADR-0008) — 2026-10-18 완료. 삭제 전 확인: 거래 0건, 탐지 결과 0건, 접속 0
+- [x] `infra/init-databases.sql`: `fds_detection`, `fds_alert`, `fds_fakepg` (이미 있으면 건너뛰기). 실행 계정은 `-U $DB_ADMIN_USER` (`postgres` 롤 없음). owner는 `fds_app`, `PUBLIC` 접속 권한 회수 — 2026-10-18 홈서버 적용 완료, 접속 정보는 `.env`
 - [ ] `infra/db/README.md`: 적용 순서와 방법 (사람이 직접 적용)
 - [ ] `infra/db/<service>/V1__init.sql`: `processed_event` 베이스라인만 (도메인 표는 M1~M3)
+- [ ] **(7a)** `infra/db/fake-pg/V1__payment.sql`: `payment` 표 (SIM001 §6.1). fake-pg보다 먼저 홈서버와 로컬에 적용한다
 - [ ] `infra/kafka/create-topics.sh`: 토픽을 **명시적으로 생성** (자동 생성에 기대지 않는다)
   - `payment.transaction.authorized.v1` 파티션 12, `fds.alert.raised.v1` 6, `fds.alert-case.labeled.v1` 3, `sim.ground-truth.recorded.v1` 6, `sim.run.started.v1` 1, `fds.platform.bus` 1, 각 `.DLT`
   - **`.DLT`는 원본과 같은 파티션 수로 만든다.** `DeadLetterPublishingRecoverer`는 기본적으로 원본과 같은 파티션 번호로 보내므로, DLT 파티션이 더 적으면 발행이 실패한다
@@ -210,5 +221,18 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 ## M0에서 하지 않는 것
 
 - 도메인 모델, 룰, 테이블 (M1~M2)
-- fake-pg와 traffic-bot의 실제 기능 (M1). M0에서는 Ktor convention plugin으로 빈 앱이 빌드되는지까지만 본다
+- traffic-bot의 실제 기능, fake-pg 장애 주입 (M1). fake-pg의 결제 승인·이벤트 발행은 §10에서 M0으로 앞당겼다
 - 운영자 인증, 알림 adapter
+
+## 10. fake-pg (M1에서 앞당김)
+
+설계 정본은 [SIM001 §2.4 · §6](../design/SIM001-traffic-simulation.md). 바깥 시스템이므로 **`libs/contracts`에만 의존하고 `libs/shared`는 쓰지 않는다** (ADR-0002).
+
+- [ ] 모듈 `simulation/fake-pg` (`fds.ktor-app`), 패키지 루트 `com.gijun.fds.fakepg`
+- [ ] **DB**: Exposed R2DBC를 직접 쓴다. 트랜잭션 헬퍼와 기동 시 메타데이터 warm-up은 fake-pg 안에 작게 둔다 (shared의 `TransactionPort`를 쓰지 않는다). 접속 정보는 env `FAKEPG_DB`, `DB_USERNAME`, `DB_PASSWORD`
+  - Spring 없이 Exposed R2DBC가 동작하는지가 여기서 먼저 확인된다. 결과를 S2에 참고로 남긴다
+- [ ] **Kafka**: 순수 `kafka-clients` producer. 설정은 HOCON(`fake-pg.kafka.*`): `acks=all`, `enable.idempotence=true`, `StringSerializer`, key = `userId`. 값은 `ContractJson`으로 직렬화한 envelope. 레코드 timestamp는 지정하지 않는다 (SIM001 §2.5)
+- [ ] `POST /v1/payments`: `Idempotency-Key` 필수, 발행 ack 후 200, `PENDING → PUBLISHED` 흐름 (SIM001 §6.1). 선택 필드 `simulatedApprovedAt` (미래면 거부)
+- [ ] 테스트 (Kotest): 같은 키 재요청이면 같은 `txnId` / 발행 실패 시 503 후 재시도하면 같은 `txnId`로 발행 / 페이로드 스냅샷. DB 테스트는 embedded-postgres를 fake-pg 테스트에서 직접 띄운다 (shared testFixtures를 쓰지 않는다)
+- [ ] 로컬 compose에서 curl로 확인 → 홈서버에서 확인 (DoD)
+- 장애 주입 API(`/api/fakepg/faults`)와 Pinpoint agent는 M1에서 붙인다

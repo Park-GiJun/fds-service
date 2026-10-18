@@ -18,3 +18,7 @@
 ## 결과
 - "외부 결제사 ↔ FDS" 경계가 기술 스택 단위에서도 분리된다.
 - Pinpoint trace가 Ktor 구간에서 끊길 수 있다 → `txnId` 상관관계 로그로 보완한다.
+- (2026-10-18 추가) 두 앱은 **`libs/contracts`에만 의존하고 `libs/shared`는 쓰지 않는다.** 바깥 시스템이 FDS 내부 기술 공통을 가져다 쓰면 경계가 흐려진다. shared는 Spring 의존이기도 하다.
+  - DB(fake-pg): Exposed R2DBC를 직접 쓰고, 트랜잭션 헬퍼는 앱 안에 작게 둔다.
+  - Kafka: 순수 `kafka-clients` producer, 설정은 HOCON. "Kafka 설정은 `config-repo/application.yml` 한 곳" 규칙은 Config Server에 붙는 FDS 서비스에만 적용되고, 이 두 앱은 예외다.
+  - JSON: contracts의 `ContractJson`으로 직렬화해서 FDS와 규칙이 어긋나지 않게 한다 (ADR-0007).

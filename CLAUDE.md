@@ -71,6 +71,7 @@
 - 메시지 key와 value는 `String`, value는 JSON envelope(`eventId`, `eventType`, `schemaVersion`, `occurredAt`, `producer`, `payload`)다.
   호환 규칙: 필드 추가만 허용한다. 삭제나 의미 변경은 `v{N+1}` 토픽으로 한다 (ADR-0007).
 - **직렬화·acks·idempotence 설정은 `config-repo/application.yml` 한 곳에만 둔다.** 서비스 yml에는 group-id만 둔다.
+  예외: Config Server에 붙지 않는 시뮬레이션 앱(fake-pg, traffic-bot)은 HOCON에 두고, JSON은 contracts의 `ContractJson`으로 맞춘다 (ADR-0002).
 - 파티션 키: 사용자 단위 순서가 필요한 토픽은 **`userId`**.
 - **`AckMode.MANUAL`**: 처리가 완전히 끝난 뒤에만 `acknowledge()`를 부른다. auto-commit 금지.
 - 리스너 `concurrency` ≤ 파티션 수. 리스너 안에서 레코드 처리를 **별도 코루틴으로 fire-and-forget 하지 않는다** (순서와 ack가 모두 깨진다).
@@ -116,7 +117,7 @@ DB 접근은 **Exposed DSL 하나**로 한다. 리포지토리 인터페이스, 
 | 모듈 | 담는 것 | 담지 않는 것 |
 |---|---|---|
 | `libs/shared` | 기술 공통: `TransactionPort`, Exposed 헬퍼, `ConstraintViolations`, sealed `DomainException` 카테고리, 공통 Kafka 기반(에러 핸들러, DLT), testFixtures `TestDatabase` | 도메인 지식 일체 |
-| `libs/contracts` | 서비스 간 **약속**: `FdsTopics`, envelope, 페이로드, 여러 서비스가 같은 뜻으로 쓰는 값(`UserId`, `TxnId`, `Money`) | Spring·R2DBC·Kafka 의존성, 한 서비스 안에서만 쓰는 값 |
+| `libs/contracts` | 서비스 간 **약속**: `FdsTopics`, envelope, 페이로드, 여러 서비스가 같은 뜻으로 쓰는 값(`UserId`, `TxnId`, `Money`), JSON 매퍼 설정 `ContractJson` (Jackson 의존은 허용) | Spring·R2DBC·Kafka 의존성, 한 서비스 안에서만 쓰는 값 |
 
 무언가를 넣고 싶어지면 **"두 서비스 사이의 약속인가, 한 서비스의 사정인가"** 를 먼저 따진다.
 
@@ -197,6 +198,7 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 ## Ktor 시뮬레이션 규칙 (`simulation/*`)
 
 - 봇은 **자기가 심은 이상 거래의 정답**을 `sim.ground-truth.recorded.v1`에 발행한다. 시나리오 이름은 F001 §9 표를 따른다.
+- **시뮬레이션 앱은 `libs/contracts`에만 의존한다. `libs/shared`를 쓰지 않는다** (바깥 시스템, ADR-0002). fake-pg의 DB는 Exposed R2DBC를 직접 쓰고 트랜잭션 헬퍼를 앱 안에 둔다. Kafka는 순수 `kafka-clients`다.
 - 봇의 금액 분포는 페르소나별 log-normal이다. 시나리오와 rate는 제어 API로 바꿀 수 있게 한다.
 - 봇의 시간·난수는 seed를 줄 수 있게 만든다. 같은 seed면 같은 거래열이 나와야 품질 리포트를 재현할 수 있다.
 - 콜드스타트는 **가상 시계 따라잡기**로 푼다: `T0 − 90일`에서 출발해 현재를 따라잡고(`CATCH_UP`) 실시간(`REALTIME`)으로 바뀐다. 가상 시계는 벽시계를 앞지르지 않는다 (`docs/design/SIM001-traffic-simulation.md`).

@@ -170,8 +170,8 @@ fds-service/
 
 | 마일스톤 | 내용 | 완료 기준 |
 |---|---|---|
-| M0 | 저장소 골격, build-logic, version catalog, config/eureka 기동, Pinpoint agent 연동 확인 | 빈 서비스들이 Eureka에 등록되고 Config를 읽고, Pinpoint에 trace가 보임 |
-| M1 | fake-pg + traffic-bot ([SIM001](../design/SIM001-traffic-simulation.md)) | 봇이 90일 따라잡기 후 실시간으로 전환하며 `payment.transaction.authorized.v1`이 쌓임. 같은 seed면 같은 거래열 |
+| M0 | 저장소 골격, build-logic, version catalog, **fake-pg(결제 승인 · 이벤트 발행, M1에서 앞당김)**, config/eureka 기동, Pinpoint agent 연동 확인 | curl 결제 → 승인 이벤트가 토픽에 쌓임. 빈 서비스들이 Eureka에 등록되고 Config를 읽고, Pinpoint에 trace가 보임 |
+| M1 | traffic-bot + fake-pg 장애 주입 ([SIM001](../design/SIM001-traffic-simulation.md)) | 봇이 90일 따라잡기 후 실시간으로 전환하며 `payment.transaction.authorized.v1`이 쌓임. 같은 seed면 같은 거래열 |
 | M2 | detection-service: 프로필 + R-AMT-001 | 주입한 SPIKE 시나리오가 `fds.alert.raised.v1`로 나옴 |
 | M3 | alert-service: 케이스 저장 + 중복 억제 + NotificationPort(Logging adapter) | 알림 1건 = 케이스 1건 (재처리해도 중복 없음) |
 | M4 | R-AMT-002(robust z), cold-start, 품질 리포트 | 시나리오별 precision/recall 리포트 |

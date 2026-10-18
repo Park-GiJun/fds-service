@@ -164,7 +164,7 @@ services/<svc>/domain/   com.gijun.fds.<svc>.domain.<aggregate>/{model, vo, enum
 services/<svc>/app/      com.gijun.fds.<svc>/
 ├─ shared/                 domain/exception/<Svc>ErrorCode.kt · infrastructure/config · web/common/GlobalExceptionHandler.kt
 ├─ application/            레이어 우선 · 평면 (도메인 폴더 없음)
-│   ├─ dto/command/<Agg>Commands.kt · dto/query/<Agg>Queries.kt · dto/result/<동사><명사>Result.kt
+│   ├─ dto/command/<Agg>Commands.kt · dto/query/<Agg>Queries.kt · dto/result/<Agg>Results.kt
 │   ├─ handler/<Agg>CommandHandler.kt · <Agg>QueryHandler.kt
 │   ├─ port/inbound/<Agg>CommandUseCases.kt · <Agg>QueryUseCases.kt
 │   └─ port/outbound/{persistence, message, cache, client}/<Agg><Infra>Ports.kt
@@ -180,7 +180,7 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 - **Kafka 리스너도 같다.** 메시지를 커맨드로 바꿔 UseCase를 부르는 일만 한다.
 - **인바운드 포트는 1 UseCase = 1 메서드**다: `EvaluateTransactionUseCase.evaluateTransaction(command)`.
   한 핸들러가 command UseCase와 query UseCase를 함께 구현하지 않는다.
-- **결과 DTO는 UseCase마다 하나**씩 두고, 이름은 `{동사}{명사}Result`다.
+- **결과 DTO는 UseCase마다 하나**씩 두고, 이름은 `{동사}{명사}Result`다. 파일은 애그리거트별 묶음 `<Agg>Results.kt`에 둔다.
 - 묶음 파일명은 복수형이다(`<Agg>Commands.kt`, `<Agg>Dtos.kt`, `<Agg>PersistencePorts.kt`). 서로 다른 애그리거트를 한 파일에 섞지 않는다.
 - 아웃바운드 포트의 인프라 접미사는 고정이다: DB `Persistence`, Kafka `Message`, Redis `Cache`, HTTP `Client`.
 - 응답 DTO는 도메인 모델을 그대로 직렬화하지 않는다. 매핑은 DTO companion의 `from()`, 요청 쪽은 `toCommand()` / `toQuery()`.
@@ -207,7 +207,7 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 - 호스트 IP와 계정명을 저장소에 커밋하지 않는다 (`.env`에만 둔다).
 - **DB URL 환경변수는 서비스별로 따로 둔다** (`DETECTION_DB`, `ALERT_DB` …). 하나로 합치면 조인하고 싶어지고, 그러면 경계가 무너진다.
 - 토픽은 `infra/kafka/create-topics.sh`로 **명시적으로 만든다.** 자동 생성에 기대지 않는다.
-- 시크릿은 `.env` / `deploy/.env`(미추적)에 둔다. fallback 기본값을 두지 않는다. 값이 없으면 부팅 실패가 정상이다. webhook URL을 커밋하지 않는다.
+- 시크릿은 환경변수로 통일한다: `.env` / `deploy/.env`(미추적). Config Server `{cipher}`는 쓰지 않는다. fallback 기본값을 두지 않는다. 값이 없으면 부팅 실패가 정상이다. webhook URL을 커밋하지 않는다.
 - 호스트에 노출하는 포트는 gateway뿐이다. 서비스마다 `mem_limit`을 지정한다.
 
 ## 리뷰 체크리스트 (Claude가 리뷰할 때)

@@ -131,7 +131,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
   - [ ] "재시도 대상이 아닌 예외"(계약 위반) 분류
   - [ ] consumer `allow.auto.create.topics=false`
   - [ ] **기동 시 토픽 검증**: AdminClient로 서비스가 쓰는 토픽의 존재 여부와 파티션 수를 확인하고, 없거나 다르면 부팅 실패 (브로커 자동 생성 대비, ADR-0008)
-  - [ ] `IdempotentEventProcessor` 자리 (processed_event 테이블 또는 Redis, 서비스가 선택)
+  - [ ] 소비자 멱등 처리 기반 자리 (processed_event 테이블 또는 Redis, 서비스가 선택). 이름에 `Processor` 접미사는 쓰지 않는다 (naming §2.2)
 
 ## 4. `libs/contracts` (서비스 간 약속만)
 
@@ -147,10 +147,11 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 | 앱 | 포트 | 체크 |
 |---|---|---|
 | `discovery-server` | 19300 | [ ] self-preservation 설정 검토(단일 노드) · [ ] 대시보드 접근 |
-| `config-server` | 19301 | [ ] git backend → 이 저장소 `config-repo/` (`search-paths`) · [ ] 암호화 키 설정, `{cipher}` 복호화 확인 · [ ] Eureka 등록 |
+| `config-server` | 19301 | [ ] git backend → 이 저장소 `config-repo/` (`search-paths`) · [ ] 시크릿은 `${ENV_NAME}` 자리표시자로만 (`{cipher}` 미사용, ADR-0008) · [ ] Eureka 등록 |
 | `api-gateway` | 19302 | [ ] Spring Cloud Gateway **Server WebFlux** · [ ] `lb://` 라우트 1개(hello-service) · [ ] 운영자 인증은 M3 이후 (지금은 내부망에서만 노출) |
 
 - [ ] `config-repo/application.yml` (공통): Eureka `defaultZone`, Kafka 직렬화/acks/idempotence, Redis, actuator 노출 범위, Bus
+  - Bus 토픽은 기본값 `springCloudBus`를 쓰지 않는다 (토픽 접두어 규칙 위반 + 자동 생성). `spring.cloud.bus.destination=fds.platform.bus`로 두고 `create-topics.sh`에서 만든다 (naming §5)
 - [ ] 서비스별 yml에는 **포트 / DB / group-id만** 둔다
 
 ## 6. 스파이크 (기술 리스크 제거)
@@ -176,7 +177,8 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [ ] `infra/db/README.md`: 적용 순서와 방법 (사람이 직접 적용)
 - [ ] `infra/db/<service>/V1__init.sql`: `processed_event` 베이스라인만 (도메인 표는 M1~M3)
 - [ ] `infra/kafka/create-topics.sh`: 토픽을 **명시적으로 생성** (자동 생성에 기대지 않는다)
-  - `payment.transaction.authorized.v1` 파티션 12, `fds.alert.raised.v1` 6, `fds.alert-case.labeled.v1` 3, `sim.ground-truth.recorded.v1` 6, 각 `.DLT`
+  - `payment.transaction.authorized.v1` 파티션 12, `fds.alert.raised.v1` 6, `fds.alert-case.labeled.v1` 3, `sim.ground-truth.recorded.v1` 6, `fds.platform.bus` 1, 각 `.DLT`
+  - **`.DLT`는 원본과 같은 파티션 수로 만든다.** `DeadLetterPublishingRecoverer`는 기본적으로 원본과 같은 파티션 번호로 보내므로, DLT 파티션이 더 적으면 발행이 실패한다
   - RF = 1 (브로커 1대), retention 7d
   - **어떤 앱보다 먼저 실행한다.** 자동 생성으로 파티션 1개짜리가 이미 생겼다면 지우고 다시 만든다 (파티션 수를 나중에 늘리면 키 순서가 깨진다)
   - 스크립트는 멱등으로 만든다 (`--if-not-exists`) + 마지막에 `--describe`로 파티션 수를 출력한다

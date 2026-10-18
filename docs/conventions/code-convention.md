@@ -125,7 +125,7 @@ trim_trailing_whitespace = false
 - `private val log = KotlinLogging.logger {}` (kotlin-logging). 파일 최상단, 클래스 밖에 둔다.
 - 레벨: `ERROR` 사람이 봐야 하는 실패 / `WARN` 자동 복구되는 이상(재시도, 지연 도착 이벤트) / `INFO` 상태 전이(알림 발행, 케이스 생성, 파티션 pause/resume) / `DEBUG` 그 외.
 - **거래마다 INFO를 남기지 않는다** (100 TPS면 로그가 폭주한다). 거래 단위 정보는 evaluation 테이블과 metric으로 남긴다.
-- MDC 키: `txnId`, `userId`, `eventId`, `alertId`. 로그 메시지는 `"알림 발행 완료 alertId={} severity={}"`처럼 key=value를 함께 쓴다.
+- MDC 키: `txnId`, `userId`, `eventId`, `alertId`, `caseId` (naming §9). 로그 메시지는 `"알림 발행 완료 alertId={} severity={}"`처럼 key=value를 함께 쓴다.
 - 시크릿, webhook URL, 비밀번호, 토큰은 절대 로그에 남기지 않는다.
 
 ## 8. 설정

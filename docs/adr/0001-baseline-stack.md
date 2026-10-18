@@ -13,7 +13,7 @@ sibling 프로젝트 `lab-server`는 Boot 4.0.0 / Kotlin 2.3.0 / JDK 25 / Spring
 - 4.2 / Paddington이 GA되면 **업그레이드만 담은 PR**을 따로 연다.
 
 ## lab-server와 다른 점
-- lab은 Boot 4.0이라 `redisson-spring-data-40`으로 바꿔 끼운다. FDS는 4.1이라 starter 기본값(`-41`)을 그대로 쓴다 (Redisson을 쓰게 될 경우).
+- lab은 Boot 4.0이라 `redisson-spring-data-40`으로 바꿔 끼운다. FDS는 4.1이라 starter 기본값(`-41`)을 그대로 쓴다 (ADR-0010).
 - Exposed가 요구하는 coroutines 버전이 Boot BOM보다 높을 수 있다. 루트 빌드에서 `kotlin-coroutines.version`을 덮어쓰는 방식을 그대로 가져온다 (ADR-0006).
 
 ## 리스크 (M0 확인)

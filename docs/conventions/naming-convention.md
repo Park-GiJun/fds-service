@@ -25,9 +25,10 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 | 룰 | **Rule** · `ruleId` (`R-AMT-001`) | 판정 조건 하나 | Policy, Filter |
 | 룰셋 버전 | **RuleSetVersion** · `ruleSetVersion` | 임계값 묶음의 버전 | ConfigVersion |
 | 적중 | **Hit** · `hitRules` | 룰 조건이 성립함 | Match, Trigger |
+| 대표 룰 | **PrimaryRule** · `primaryRuleId` | 적중 룰 중 우선순위가 가장 높은 하나. 케이스 병합 키 | MainRule, TopRule |
 | 심각도 | **Severity** `LOW` / `MEDIUM` / `HIGH` | 알림의 무게 | Level, Priority, Risk |
 | 알림 | **Alert** · `alertId` | 이상 판정 1건에 대한 사건 (detection이 발행) | Warning, Detection |
-| 알림 케이스 | **AlertCase** · `caseId` | 같은 사용자의 알림을 묶은 운영 단위 (alert 소유) | Ticket, Incident |
+| 알림 케이스 | **AlertCase** · `caseId` | 같은 사용자 · 같은 대표 룰의 알림을 cooldown 안에서 묶은 운영 단위 (alert 소유) | Ticket, Incident |
 | 발송 | **Notification** | 케이스를 외부 채널로 내보내는 일 | Message, Push |
 | 레이블 | **Label** `FRAUD` / `LEGIT` | 운영자가 케이스에 붙인 정답 | Feedback(이벤트 이름 외), Verdict |
 | 레이블 부여 | **Labeled** | 운영자가 레이블을 붙인 사건 | Feedback |
@@ -118,7 +119,7 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 |---|---|---|
 | database | `fds_<svc 짧은 이름>` | `fds_detection`, `fds_alert`, `fds_fakepg` |
 | 롤 | `fds_app` (앱 전용) | |
-| 표 | **단수** snake_case, 용어집 이름 | `evaluation`, `alert_case`, `notification_outbox` |
+| 표 | **단수** snake_case, 용어집 이름 | `evaluation`, `alert_case`, `notification_outbox`, `event_outbox` |
 | 컬럼 | snake_case. Kotlin 프로퍼티와 1:1 (`approvedAt` ↔ `approved_at`) | |
 | 기본 키 | **`id BIGSERIAL`** (lab 규칙). 자연 키는 `UNIQUE`로 건다 | `id`, `uq_alert_alert_id` |
 | 외부 식별자 | `<대상>_id` | `txn_id`, `user_id`, `case_id` |
@@ -143,7 +144,7 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 | `eventType` (envelope) | 토픽 이름에서 `.v<N>`을 뺀 것 | `payment.transaction.authorized` |
 | `schemaVersion` | 정수 `N` (토픽의 `v<N>`과 같다) | `1` |
 | 메시지 key | 파티션 키 값 그대로 (현재는 `userId`) | `u_000123` |
-| consumer group | `<module>` (용도가 둘 이상이면 `<module>.<purpose>`) | `detection-service`, `alert-service.notification-relay` |
+| consumer group | `<module>` (한 모듈이 같은 토픽을 용도별로 따로 소비할 때만 `<module>.<purpose>`) | `detection-service`, `alert-service` |
 | 헤더 | `fds-<kebab>` (필요할 때만) | `fds-trace-txn-id` |
 
 **토픽 목록 (F001)**
@@ -154,6 +155,8 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 | `fds.alert.raised.v1` | fds | detection-service | `AlertRaisedV1` |
 | `fds.alert-case.labeled.v1` | fds | alert-service | `AlertCaseLabeledV1` |
 | `sim.ground-truth.recorded.v1` | sim (FDS 바깥) | traffic-bot | `GroundTruthRecordedV1` |
+
+**플랫폼 토픽 (예외)**: Spring Cloud Bus 토픽은 도메인 이벤트가 아니라서 `<event>.v<N>` 형식을 따르지 않는다. 이름은 `fds.platform.bus`로 고정한다 (`spring.cloud.bus.destination`). 기본값 `springCloudBus`는 쓰지 않는다.
 
 - `context`는 **이벤트를 소유한 영역**이다: `payment`(외부 결제사), `fds`(우리), `sim`(시뮬레이터). 서비스 이름을 쓰지 않는다. 서비스를 쪼개거나 합쳐도 토픽 이름이 바뀌지 않게 하려는 것이다.
 - 명령형 토픽(`…command`)은 만들지 않는다. FDS의 토픽은 전부 **이미 일어난 사실**이다.
@@ -168,7 +171,6 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 | `fds:detection:profile:{<userId>}:amounts` | ZSET | baseline 포함 거래 |
 | `fds:detection:profile:{<userId>}:pending` | HASH | 피드백 대기 거래 |
 | `fds:detection:profile:{<userId>}:processed` | ZSET | 멱등 체크 |
-| `fds:alert:cooldown:{<userId>}:<ruleId>` | STRING (TTL) | 케이스 병합 cooldown |
 | `fds:detection:lock:{<userId>}` | Redisson `RLock` | (필요해질 때만) 사용자 단위 처리 잠금, ADR-0010 리스크 참고 |
 
 - Caffeine 로컬 캐시 이름은 `<svc>.<entity>` (`detection.rule-set`)로 짓는다. Redis 키가 아니므로 `fds:` 접두어를 붙이지 않는다.

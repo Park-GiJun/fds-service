@@ -64,8 +64,8 @@ flowchart LR
 | `api-gateway` | Spring Cloud Gateway (WebFlux) | 운영자 API 진입점, 라우팅 | - | O |
 | `detection-service` | Spring Boot WebFlux + Coroutines | 거래 평가, **사용자 지출 프로필 소유**, 평가 이력 기록 | Redis(profile), PG `fds_detection` | O |
 | `alert-service` | Spring Boot WebFlux + Coroutines | 알림 케이스 저장, 중복 억제, 발송, 운영자 피드백 | PG `fds_alert` | O |
-| `fake-pg` | Ktor | 결제 승인 흉내, 승인 이벤트 발행 | PG `fake_pg` | X (외부 시스템 역할) |
-| `traffic-bot` | Ktor + Coroutines | 가상 사용자·거래 생성, 이상 시나리오 주입, 정답 발행 | 메모리 + PG `sim` (선택) | X |
+| `fake-pg` | Ktor | 결제 승인 흉내, 승인 이벤트 발행 | PG `fds_fakepg` | X (외부 시스템 역할) |
+| `traffic-bot` | Ktor + Coroutines | 가상 사용자·거래 생성, 이상 시나리오 주입, 정답 발행 | 메모리 (DB 없음) | X |
 
 **경계 원칙**
 - `fake-pg`와 `traffic-bot`은 "FDS 바깥 세상"이다. FDS 서비스는 이 둘을 HTTP로 호출하지 않고, Kafka 이벤트로만 받는다.
@@ -125,14 +125,14 @@ services/detection-service/
 
 ```
 fds-service/
-├── build-logic/                 # convention plugins (kotlin, spring-service, ktor-app, testing)
+├── build-logic/                 # convention plugins (kotlin, spring-service, domain, ktor-app, testing)
 ├── gradle/libs.versions.toml    # version catalog
 ├── platform/{config-server, discovery-server, api-gateway}
 ├── services/{detection-service, alert-service}/{domain, app}
 ├── simulation/{fake-pg, traffic-bot}
-├── libs/{shared, contracts}     # shared: 기술 공통(TransactionPort, 예외 카테고리 …) / contracts: 토픽·페이로드만
+├── libs/{shared, contracts}     # shared: 기술 공통(TransactionPort, 예외 카테고리 …) / contracts: 토픽·페이로드·공유 값 타입(UserId, Money …)
 ├── config-repo/                 # Config Server git backend (search-paths)
-├── infra/{init-databases.sql, db/<service>/V*.sql}
+├── infra/{init-databases.sql, db/<service>/V*.sql, kafka/create-topics.sh, compose.yaml(로컬 개발용)}
 ├── deploy/{docker-compose.yml, .env.example}
 └── docs/
 ```
@@ -151,11 +151,11 @@ fds-service/
 | 시간 | 모든 시각은 UTC `Instant`(ISO-8601). 탐지 윈도우는 **이벤트 시간**(`approvedAt`) 기준 |
 | 금액 | `Long` (KRW, 원 단위) + `currency`. 부동소수점 금지 |
 
-> 홈서버 Kafka가 단일 브로커면 RF=1이라 브로커 장애 시 유실 가능성이 있다. 학습/개인 프로젝트로 감수하는 리스크로 문서에 남겨 둔다.
+> 홈서버 Kafka는 단일 브로커라 RF=1이고, 브로커 디스크가 유실되면 이벤트도 사라진다. 학습/개인 프로젝트로 감수하는 리스크다 ([ADR-0008](../adr/0008-homeserver-infra.md) 리스크).
 
 ## 7. 관측성
 
-- **Trace**: Pinpoint agent(`-javaagent`)를 모든 JVM 서비스에 붙인다. 홈서버 Pinpoint에 연동된 프로젝트가 아직 없으므로, M0에서 collector 주소, 버전, JDK 25 지원 여부를 먼저 확인한다. Kafka header로 trace가 전파되는지도 확인해야 한다 (Pinpoint Kafka plugin).
+- **Trace**: Pinpoint agent(`-javaagent`)를 모든 JVM 서비스에 붙인다. 홈서버 Pinpoint(3.1.1)에 연동된 프로젝트는 FDS가 처음이다. Phase 0에서 JDK 25 agent 기동까지는 확인했고([ADR-0001](../adr/0001-baseline-stack.md)), WebFlux/coroutine 계측은 스파이크 S1, Kafka header trace 전파는 S5에서 확정한다.
   - 리스크: Ktor(Netty engine)와 Kotlin coroutine 컨텍스트 전환 구간에서 trace가 끊길 수 있다. Phase 1에서는 **`txnId`를 상관관계 키로** 쓰고 모든 로그에 MDC로 남겨 보완한다.
 - **Metrics** (Actuator/Micrometer): consumer lag, 평가 지연(p50/p99), 룰별 hit 수, 알림 발송 성공/실패, DLT 유입 수.
 - **품질 지표**: 봇 ground truth와 알림을 join해 precision / recall / 탐지 지연을 낸다 (F001 §9).
@@ -163,7 +163,7 @@ fds-service/
 ## 8. 보안·설정
 
 - 실제 PII는 없다. 카드번호는 처음 만들 때부터 마스킹 값(`****-****-****-1234`)만 쓴다.
-- Webhook URL, DB 비밀번호는 Config Server의 `{cipher}` 암호화 값으로 둔다. 평문 커밋 금지.
+- 시크릿(DB 비밀번호, Redis 비밀번호, webhook URL)은 **환경변수 하나로 통일**한다: `deploy/.env`(미추적) → 컨테이너 env. Config Server `{cipher}`는 쓰지 않는다. `config-repo/*.yml`에는 `${ENV_NAME}` 자리표시자만 두고, fallback 기본값을 두지 않는다 ([ADR-0008](../adr/0008-homeserver-infra.md)).
 - 운영자 API는 Gateway 뒤에만 노출한다. 인증은 Phase 1에서 단순 토큰으로 하고, 이후 설계 과제로 남긴다.
 
 ## 9. 로드맵

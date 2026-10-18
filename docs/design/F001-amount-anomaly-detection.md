@@ -65,7 +65,7 @@ sequenceDiagram
     DET->>K: offset commit
   end
   K->>ALR: consume
-  ALR->>ALR: UNIQUE(alert_id) insert + cooldown 병합
+  ALR->>ALR: UNIQUE(alert_id) insert + cooldown 병합 (DB 조회)
   ALR->>ALR: outbox(notification) 같은 트랜잭션
   ALR->>N: outbox relay → notify()
 ```
@@ -172,7 +172,7 @@ I/O가 없어서 property-based 테스트와 과거 데이터 replay를 할 수 
 | 순서가 뒤바뀐 이벤트 (approvedAt < 프로필 최신 시각) | 현재 프로필로 평가하고, 윈도우 반영은 이벤트 시각 기준으로 한다. 지연 도착(`now − approvedAt > 24h`)은 평가만 하고 metric을 남긴다 |
 | KRW가 아닌 통화 | Phase 1은 평가하지 않는다 (`SKIPPED_UNSUPPORTED_CURRENCY`) + metric |
 | 금액 ≤ 0 | 계약 위반 → DLT |
-| 같은 사용자의 연속 이상 결제 | alert-service가 cooldown(10분) 안의 같은 사용자/룰 알림을 **한 케이스로 병합**한다. 이벤트는 각각 남긴다 |
+| 같은 사용자의 연속 이상 결제 | alert-service가 cooldown(10분) 안의 **같은 사용자 · 같은 대표 룰** 알림을 한 케이스로 병합한다. 알림(`alert` 행)은 각각 남긴다. 판정 규칙은 §6.3 |
 | 정기결제 (금액이 매번 같음) | MAD → 0 이므로 `MAD_EPS` 하한을 적용한다 |
 
 ## 6. 데이터 설계
@@ -187,7 +187,7 @@ Redis 접근은 **Redisson**으로만 하고 Lua 스크립트는 쓰지 않는�
 | `fds:detection:profile:{u}:pending` | HASH | txnId → `amount:approvedAt` (피드백 대기, 제외 거래) | 30d |
 | `fds:detection:profile:{u}:processed` | ZSET | score = 처리 시각, member = txnId — 멱등 체크 | 7d 지난 항목은 갱신 시 정리 |
 
-- 갱신은 **Redisson `RBatch`(`IN_MEMORY_ATOMIC`) 1회**로 한다: ① 윈도우 밖 제거(`removeRangeByScore`) ② 상한 `MAX_SAMPLES=500` 초과분 제거(`removeRangeByRank`, 개수는 snapshot으로 미리 계산) ③ 정상이면 `amounts`, 이상이면 `pending`에 추가 ④ `processed` 마킹. 전부 반영되거나 전부 반영되지 않는다.
+- 갱신은 **Redisson `RBatch`(`IN_MEMORY_ATOMIC`) 1회**로 한다: ① 윈도우 밖 제거(`removeRangeByScore`) ② 상한 `MAX_SAMPLES=500` 초과분 제거(`removeRangeByRank`, 개수는 snapshot으로 미리 계산) ③ 정상이면 `amounts`, 이상이면 `pending`에 추가 ④ `processed` 마킹 ⑤ `processed`에서 보존 기간(7일)이 지난 항목 제거(`removeRangeByScore`). 전부 반영되거나 전부 반영되지 않는다.
 - snapshot 읽기와 갱신은 한 트랜잭션이 아니다. 같은 사용자는 파티션 단위로 한 consumer가 직렬 처리하므로(ADR-0005) 그 사이에 다른 쓰기가 끼어들지 않는다.
 - 통계(median/MAD/max)는 snapshot을 읽어 **애플리케이션에서** 계산한다. 표본이 500개 이하라 비용이 작고, 정확하고, 디버깅하기 쉽다.
 - **용량 추정**: 사용자당 최대 500 × 약 40B ≈ 20KB. 봇 사용자 1만 명이면 최대 약 200MB. 사용자 수를 크게 늘릴 때는 고정 크기 log-bucket histogram으로 바꾸는 안을 검토한다 (ADR 후보).
@@ -236,6 +236,7 @@ CREATE TABLE alert_case (
   id             BIGSERIAL    PRIMARY KEY,
   case_id        UUID         NOT NULL,
   user_id        VARCHAR(64)  NOT NULL,
+  primary_rule_id VARCHAR(16) NOT NULL,     -- 병합 키 (대표 룰, §7.2)
   status         VARCHAR(32)  NOT NULL,     -- OPEN | CLOSED | AUTO_CLOSED
   label          VARCHAR(32),               -- FRAUD | LEGIT (CLOSED일 때만)
   severity       VARCHAR(32)  NOT NULL,     -- 병합된 알림 중 최대
@@ -251,6 +252,7 @@ CREATE TABLE alert_case (
   CONSTRAINT chk_alert_case_label_when_closed CHECK ((status = 'CLOSED') = (label IS NOT NULL))
 );
 CREATE INDEX idx_alert_case_user_status ON alert_case (user_id, status);
+CREATE INDEX idx_alert_case_user_primary_rule_last_alert_at ON alert_case (user_id, primary_rule_id, last_alert_at DESC);
 
 CREATE TABLE alert (
   id          BIGSERIAL    PRIMARY KEY,
@@ -277,7 +279,29 @@ CREATE TABLE notification_outbox (
   modified_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_notification_outbox_status_next_try_at ON notification_outbox (status, next_try_at);
+
+-- DB 변경과 함께 나가야 하는 Kafka 이벤트 (현재는 fds.alert-case.labeled.v1)
+CREATE TABLE event_outbox (
+  id           BIGSERIAL    PRIMARY KEY,
+  topic        VARCHAR(128) NOT NULL,
+  message_key  VARCHAR(64)  NOT NULL,     -- 파티션 키 (userId)
+  payload      JSONB        NOT NULL,     -- envelope 전체 (eventId 포함)
+  status       VARCHAR(32)  NOT NULL,     -- PENDING | SENT | FAILED
+  attempts     INTEGER      NOT NULL DEFAULT 0,
+  next_try_at  TIMESTAMPTZ  NOT NULL,
+  created_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  modified_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_event_outbox_status_id ON event_outbox (status, id);
 ```
+
+**케이스 병합 (cooldown) 판정 — Redis 없이 DB로 한다 (2026-10-18 결정)**
+
+- 병합 키는 `(user_id, primary_rule_id)`다. 알림 하나는 대표 룰 하나의 케이스에만 들어간다.
+- 같은 키의 `status = OPEN`이고 `last_alert_at ≥ approvedAt − cooldown` 인 케이스가 있으면 그 케이스에 붙이고 `last_alert_at`, `severity`(최대값)를 갱신한다. 없으면 새 케이스를 연다.
+- 기준 시각은 처리 시각이 아니라 알림의 `approvedAt`이다. 재처리해도 같은 결과가 나와야 한다.
+- 조회와 insert/update는 알림 저장과 같은 `TransactionPort.write { }` 안에서 한다. `fds.alert.raised.v1`의 key가 `userId`라 같은 사용자의 알림은 한 consumer가 직렬로 처리하므로 케이스가 이중으로 열리지 않는다.
+- cooldown 길이는 `fds.alert.cooldown-minutes`(기본 10)로 받는다.
 
 > **설계 수정 (2026-10-16)**: 케이스 상태와 레이블을 분리했다. 초안의 `status = CONFIRMED_FRAUD | LEGIT`는 "닫혔는가"와 "정답이 무엇인가"를 한 컬럼에 섞어서, 용어집의 레이블(`FRAUD`/`LEGIT`)과 이름이 어긋났다.
 
@@ -298,17 +322,21 @@ CREATE INDEX idx_notification_outbox_status_next_try_at ON notification_outbox (
 ```json
 {
   "alertId": "uuidv5(txnId + ruleSetVersion)", "txnId": "pg_01J…", "userId": "u_000123",
-  "severity": "HIGH", "hitRules": ["R-AMT-001", "R-AMT-002"], "ruleSetVersion": 3,
+  "severity": "HIGH", "hitRules": ["R-AMT-001", "R-AMT-002"], "primaryRuleId": "R-AMT-001", "ruleSetVersion": 3,
   "amount": 1000000, "currency": "KRW", "approvedAt": "…",
   "baseline": { "n": 60, "spanDays": 88, "max": 100000, "p95": 92000,
                 "medLn": 10.127, "madLn": 0.70, "ratio": 10.0, "z": 3.55 },
   "detectedAt": "…"
 }
 ```
+`primaryRuleId`(대표 룰)는 `hitRules` 중 **룰 우선순위가 가장 높은 것** 하나다. 우선순위는 `R-AMT-001 > R-AMT-002 > R-AMT-003`이고 detection-service의 룰셋이 정한다 (alert-service가 룰 ID의 의미를 알지 않게 하려는 것). alert-service는 이 값을 케이스 병합 키로만 쓴다.
+
 `alertId`를 결정적으로 만드는 이유: detection-service가 재처리하면 같은 알림이 다시 발행될 수 있다(§8). 이 중복을 alert-service가 UNIQUE 제약 하나로 흡수한다.
 
 ### 7.3 `fds.alert-case.labeled.v1` (producer: alert-service, key: userId)
 `{ "caseId", "userId", "txnIds": [...], "label": "FRAUD | LEGIT", "labeledBy", "labeledAt" }`
+
+발행은 **outbox**로 한다. 레이블 저장(`alert_case` 갱신)과 `event_outbox` insert를 한 트랜잭션에 넣고, relay가 `id` 순서로 발행한 뒤(ack 대기) `SENT`로 바꾼다. relay가 발행 후 `SENT` 갱신 전에 죽으면 같은 이벤트가 다시 나갈 수 있으므로 detection의 소비는 멱등이어야 한다 (eventId 기준). detection 쪽 반영 방식은 §12 #8.
 
 ### 7.4 `sim.ground-truth.recorded.v1` (producer: traffic-bot, key: userId)
 `{ "txnId", "scenario": "SPIKE_10X | NORMAL | DRIFT | COLD_LARGE | LEGIT_BIG_PURCHASE", "expectedAnomaly": true }`
@@ -329,7 +357,7 @@ FDS 서비스는 **이 토픽을 절대 구독하지 않는다** (정답 유출 
 
 ruleSetVersion이 재처리 중간에 바뀌는 경우: alertId가 달라져 중복 알림이 생길 수 있다. 드물고 운영자가 인지할 수 있는 수준이라 허용한다.
 
-**alert-service**: `alert` insert + `alert_case` upsert + `notification_outbox` insert를 **한 DB 트랜잭션**(`TransactionPort.write { }`)으로 처리한 뒤 offset을 커밋한다. 발송은 outbox relay가 따로 한다. 그래서 Slack이 죽어도 consumer는 막히지 않고, 발송은 재시도된다 (지수 백오프, 최대 attempts 후 FAILED + metric).
+**alert-service**: `alert` insert + 케이스 병합 판정(DB 조회, §6.3) + `alert_case` upsert + `notification_outbox` insert를 **한 DB 트랜잭션**(`TransactionPort.write { }`)으로 처리한 뒤 offset을 커밋한다. 운영자 레이블도 `alert_case` 갱신 + `event_outbox` insert를 한 트랜잭션으로 한다 (§7.3). 발송은 outbox relay가 따로 한다. 그래서 Slack이 죽어도 consumer는 막히지 않고, 발송은 재시도된다 (지수 백오프, 최대 attempts 후 FAILED + metric).
 
 ## 9. 품질 측정 (봇 ground truth)
 
@@ -374,3 +402,5 @@ ruleSetVersion이 재처리 중간에 바뀌는 경우: alertId가 달라져 중
 | 4 | Pending 거래 자동 승격 정책 | M5 |
 | 5 | 임계값(k, Z_TH, FLOOR) 초기값의 타당성 | M4 리포트로 보정 |
 | 6 | Pinpoint 첫 연동 (JDK 25 지원 여부), Ktor/coroutine trace 연속성 | M0~M1에서 확인 |
+| 7 | ~~케이스 병합 키~~ | 결정됨 (2026-10-18): 사용자 + 대표 룰(`primaryRuleId`), cooldown은 DB로 판정 (§6.3, §7.2) |
+| 8 | detection의 레이블 반영이 거래 평가와 같은 사용자 프로필을 동시에 갱신하는 문제 (`labeled.v1` 3파티션 vs `authorized.v1` 12파티션) | 검토 중 |

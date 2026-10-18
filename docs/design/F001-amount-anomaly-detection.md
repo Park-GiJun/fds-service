@@ -1,6 +1,6 @@
 # F001. 평소 대비 이상 금액 탐지 및 알림
 
-> 상태: Draft · 작성: 2026-10-16 · 관련 ADR: 0003, 0004, 0005, 0006, 0007, 0008, 0010, 0011
+> 상태: Draft · 작성: 2026-10-16 · 관련 ADR: 0003, 0004, 0005, 0006, 0007, 0008, 0010, 0011, 0012
 
 ## 1. 문제 정의
 
@@ -125,7 +125,7 @@ Redis 장애 시 fail-open(평가 생략)하지 않는다. 파티션을 pause하
 
 ### 5.2 룰
 
-모든 임계값은 Config Server(`detection-service.yml`의 `fds.rules.*`)에서 받고, 바뀌면 `ruleSetVersion`이 증가한다.
+모든 임계값은 Config Server(`detection-service.yml`의 `fds.rules.*`)에서 받는다. 버전은 `fds.rules.version`(정수)이고, 임계값을 바꾸는 PR에서 **사람이 올린다**. detection-service는 대장 `rule_set`(§6.2)과 해시를 대조해, 값이 바뀌었는데 버전이 그대로면 그 룰셋을 거부한다 ([ADR-0012](../adr/0012-rule-set-version.md)).
 
 **자격(Eligibility)**: `n ≥ N_MIN(10)` 그리고 `spanDays ≥ SPAN_MIN(7)` 이면 *개인 baseline 보유*로 본다.
 
@@ -228,6 +228,20 @@ CREATE INDEX idx_evaluation_txn_id ON evaluation (txn_id);   -- 레이블 반영
 > upsert는 `ON CONFLICT (txn_id, approved_at)`로 한다. 월 파티션은 미리 만들어 둔다 (다음 달 파티션 생성 작업을 M5 운영 항목으로 둔다).
 
 모든 거래를 남기는 이유는 세 가지다: ① 오탐/미탐 분석 ② 임계값을 바꿨을 때 과거 데이터로 replay ③ Redis 재구성.
+
+```sql
+-- 룰셋 버전 대장 (ADR-0012). replay 때 버전 → 임계값을 복원하고, 버전을 안 올린 임계값 변경을 막는다.
+CREATE TABLE rule_set (
+  id            BIGSERIAL    PRIMARY KEY,
+  version       INTEGER      NOT NULL,
+  params_hash   CHAR(64)     NOT NULL,     -- SHA-256(정규화한 fds.rules.*, version 제외)
+  params        JSONB        NOT NULL,     -- 임계값 원본
+  activated_at  TIMESTAMPTZ  NOT NULL,     -- 처음 적용한 시각
+  created_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
+
+  CONSTRAINT uq_rule_set_version UNIQUE (version)
+);
+```
 
 ### 6.3 PostgreSQL `fds_alert`
 
@@ -420,3 +434,4 @@ Redis(4)를 DB(5)보다 먼저 한다. 반대면 5 직후 장애 시 재처리�
 | 7 | ~~케이스 병합 키~~ | 결정됨 (2026-10-18): 사용자 + 대표 룰(`primaryRuleId`), cooldown은 DB로 판정 (§6.3, §7.2) |
 | 8 | ~~레이블 반영과 거래 평가의 동시 갱신~~ | 결정됨 (2026-10-18): snapshot 비의존 멱등 명령 + 레이블 경로 순서 규칙 ([ADR-0011](../adr/0011-commutative-profile-update.md)) |
 | 9 | ~~pending TTL 만료 뒤의 LEGIT 레이블~~ | 결정됨 (2026-10-18): pending의 정본은 evaluation. Redis TTL은 정리용 ([ADR-0011](../adr/0011-commutative-profile-update.md)) |
+| 10 | ~~ruleSetVersion 증가 방식~~ | 결정됨 (2026-10-18): `fds.rules.version`을 사람이 올리고 `rule_set` 대장이 해시로 검증 ([ADR-0012](../adr/0012-rule-set-version.md)) |

@@ -23,7 +23,9 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 | 평가 | **Evaluation** | 거래 1건을 룰로 판정한 기록 (모든 거래에 1개) | Detection, Check, Analysis |
 | 판정 | **Decision** `PASS` / `ALERT` / `SKIPPED_<사유>` | 평가 결과 | Result, Verdict |
 | 룰 | **Rule** · `ruleId` (`R-AMT-001`) | 판정 조건 하나 | Policy, Filter |
+| 룰셋 | **RuleSet** | 한 버전의 임계값 묶음 (버전 + 값, 불변). 레코드 하나는 룰셋 하나로 평가한다 | RuleConfig, Thresholds |
 | 룰셋 버전 | **RuleSetVersion** · `ruleSetVersion` | 임계값 묶음의 버전 | ConfigVersion |
+| 룰셋 대장 | `rule_set` 표 | 버전 → 임계값 원본·해시 기록 (ADR-0012) | RuleHistory |
 | 적중 | **Hit** · `hitRules` | 룰 조건이 성립함 | Match, Trigger |
 | 대표 룰 | **PrimaryRule** · `primaryRuleId` | 적중 룰 중 우선순위가 가장 높은 하나. 케이스 병합 키 | MainRule, TopRule |
 | 심각도 | **Severity** `LOW` / `MEDIUM` / `HIGH` | 알림의 무게 | Level, Priority, Risk |
@@ -119,7 +121,7 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 |---|---|---|
 | database | `fds_<svc 짧은 이름>` | `fds_detection`, `fds_alert`, `fds_fakepg` |
 | 롤 | `fds_app` (앱 전용) | |
-| 표 | **단수** snake_case, 용어집 이름 | `evaluation`, `alert_case`, `notification_outbox`, `event_outbox` |
+| 표 | **단수** snake_case, 용어집 이름 | `evaluation`, `rule_set`, `alert_case`, `notification_outbox`, `event_outbox` |
 | 컬럼 | snake_case. Kotlin 프로퍼티와 1:1 (`approvedAt` ↔ `approved_at`) | |
 | 기본 키 | **`id BIGSERIAL`** (lab 규칙). 자연 키는 `UNIQUE`로 건다 | `id`, `uq_alert_alert_id` |
 | 외부 식별자 | `<대상>_id` | `txn_id`, `user_id`, `case_id` |
@@ -190,7 +192,7 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 
 | 대상 | 규칙 | 예 |
 |---|---|---|
-| 설정 키 | `fds.<area>.<kebab-key>` | `fds.rules.amount.max-ratio`, `fds.rules.amount.floor-krw`, `fds.kafka.topics.transaction-authorized` |
+| 설정 키 | `fds.<area>.<kebab-key>` | `fds.rules.version`, `fds.rules.amount.max-ratio`, `fds.rules.amount.floor-krw`, `fds.kafka.topics.transaction-authorized` |
 | 단위 | 키 이름에 붙인다 | `cooldown-minutes`, `window-days`, `floor-krw` |
 | 환경변수 | `SCREAMING_SNAKE_CASE` | `DETECTION_DB`, `ALERT_DB`, `KAFKA_BOOTSTRAP_SERVERS`, `REDIS_PASSWORD`, `PINPOINT_COLLECTOR_HOST`, `DB_ADMIN_USER` |
 | 서비스 DB URL | `<SVC>_DB` (`host:port/database`만) | `DETECTION_DB=…:5432/fds_detection` |
@@ -200,7 +202,7 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 
 | 대상 | 규칙 | 예 |
 |---|---|---|
-| metric 이름 | `fds.<subject>.<measure>` (Micrometer dot.case) | `fds.evaluation.duration`, `fds.rule.hits`, `fds.alert.raised`, `fds.notification.sent`, `fds.kafka.dlt.records` |
+| metric 이름 | `fds.<subject>.<measure>` (Micrometer dot.case) | `fds.evaluation.duration`, `fds.rule.hits`, `fds.alert.raised`, `fds.notification.sent`, `fds.kafka.dlt.records`, `fds.rule-set.rejected` |
 | metric 태그 | snake_case 키, 값 개수가 유한한 것만 | `rule_id=R-AMT-001`, `severity=HIGH`, `result=failure`, `channel=slack` |
 | 금지 태그 | `userId`, `txnId`처럼 값 개수가 끝없는 것 | |
 | MDC 키 | camelCase, 용어집 식별자 | `txnId`, `userId`, `eventId`, `alertId`, `caseId` |

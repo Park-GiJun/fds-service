@@ -103,6 +103,8 @@ DB 접근은 **Exposed DSL 하나**로 한다. 리포지토리 인터페이스, 
 - **시각은 UTC `Instant`.** 탐지 윈도우는 처리 시각이 아니라 **이벤트 시각(`approvedAt`)** 기준이다.
 - 도메인이 "현재 시각"이 필요하면 `Clock`을 주입받는다. `Instant.now()`를 도메인에서 직접 부르지 않는다.
 - 룰 임계값은 코드에 상수로 박지 않는다. Config(`fds.rules.*`)에서 받고, 모든 판정에 `ruleSetVersion`을 남긴다.
+  버전(`fds.rules.version`)은 임계값을 바꾸는 PR에서 사람이 올리고, detection이 `rule_set` 대장과 해시로 대조해 버전 없는 변경을 거부한다 (ADR-0012).
+  레코드 하나는 룰셋 참조를 한 번만 읽어 평가한다 (refresh 도중 버전과 임계값이 섞이지 않게).
 - Redis 키는 `fds:<svc>:<entity>:{<id>}[:<part>]` 형식이다 (`{…}`는 hash tag라 같은 사용자 키가 같은 슬롯에 들어간다). 
 - **Redis는 Redisson으로만 접근한다. Lua 스크립트는 쓰지 않는다** (ADR-0010). 여러 키를 함께 바꿀 때는 `RBatch` + `IN_MEMORY_ATOMIC`을 쓴다. 배치는 롤백되지 않으므로 명령은 전부 멱등이어야 하고, snapshot으로 계산한 값을 인자로 넣지 않는다 (ADR-0011). 사용자 단위 `RLock`은 쓰지 않는다.
 - **Caffeine은 로컬 캐시 전용이다.** 지출 프로필, 멱등 이력, cooldown처럼 정합성이 필요한 상태에는 쓰지 않는다 (룰셋 스냅샷 같은 읽기 위주 데이터에만).

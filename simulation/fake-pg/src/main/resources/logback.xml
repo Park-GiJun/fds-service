@@ -1,0 +1,17 @@
+<configuration>
+  <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>%d{HH:mm:ss.SSS} %-5level [%thread] %logger{36} - %msg%n</pattern>
+    </encoder>
+  </appender>
+
+  <!-- 결제마다 INFO 를 남기지 않는다 (code-convention §7). 라이브러리 소음도 줄인다. -->
+  <logger name="org.apache.kafka" level="WARN"/>
+  <logger name="io.netty" level="WARN"/>
+  <logger name="io.r2dbc" level="WARN"/>
+  <logger name="Exposed" level="WARN"/>
+
+  <root level="INFO">
+    <appender-ref ref="STDOUT"/>
+  </root>
+</configuration>

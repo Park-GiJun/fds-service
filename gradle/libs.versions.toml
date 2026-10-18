@@ -15,6 +15,7 @@ ktor = "3.6.0"
 jackson = "3.1.5"
 kafka = "4.2.1"
 r2dbcPostgresql = "1.1.2.RELEASE"
+r2dbcPool = "1.0.2.RELEASE"
 logback = "1.5.38"
 kotlinLogging = "8.0.4"
 embeddedPostgres = "2.2.2"
@@ -49,6 +50,7 @@ exposed-r2dbc = { module = "org.jetbrains.exposed:exposed-r2dbc", version.ref = 
 exposed-json = { module = "org.jetbrains.exposed:exposed-json", version.ref = "exposed" }
 exposed-java-time = { module = "org.jetbrains.exposed:exposed-java-time", version.ref = "exposed" }
 r2dbc-postgresql = { module = "org.postgresql:r2dbc-postgresql", version.ref = "r2dbcPostgresql" }
+r2dbc-pool = { module = "io.r2dbc:r2dbc-pool", version.ref = "r2dbcPool" }
 embedded-postgres = { module = "io.zonky.test:embedded-postgres", version.ref = "embeddedPostgres" }
 
 # ── Redis (ADR-0010). starter 기본값 redisson-spring-data-41 이 Boot 4.1 과 맞아 교체하지 않는다 ──

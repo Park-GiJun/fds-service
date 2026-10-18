@@ -15,10 +15,16 @@ dependencies {
     implementation(libs.exposed.r2dbc)
     implementation(libs.exposed.java.time)
     implementation(libs.r2dbc.postgresql)
+    implementation(libs.r2dbc.pool)
 
     // Kafka: 순수 kafka-clients. 설정은 HOCON (ADR-0002).
     implementation(libs.kafka.clients)
     implementation(libs.jackson.module.kotlin)
 
     testImplementation(libs.embedded.postgres)
+}
+
+tasks.withType<Test>().configureEach {
+    // 테스트 DB 에 사람이 적용하는 것과 같은 마이그레이션을 쓴다 (ADR-0006).
+    systemProperty("fds.migrations", rootProject.file("infra/db/fake-pg").absolutePath)
 }

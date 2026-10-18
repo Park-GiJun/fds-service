@@ -209,7 +209,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
   - 스크립트는 멱등으로 만든다 (`--if-not-exists`) + 마지막에 `--describe`로 파티션 수를 출력한다
 - [x] `infra/compose.yaml`: 로컬 개발 + **품질 실행 환경** (Postgres/Redis/Kafka). 운영 인프라를 띄우는 용도가 아니다
   - 기동 시 자동 초기화: `init-databases.sql` → `infra/db/<svc>/V*.sql` → `create-topics.sh`. `docker compose down -v` 후 다시 띄우면 깨끗한 상태가 된다 (SIM001 §7.5)
-  - 2026-10-18 작성. `docker compose config` 검증만 했고 **실제 기동 검증은 아직**이다. 값은 `infra/.env`(`infra/.env.example` 참고). 로컬 Kafka는 자동 토픽 생성을 끈다
+  - 2026-10-18 실제 기동 검증 완료: Postgres 초기화(롤·DB 3개·`V1__payment.sql` 자동 적용), 토픽 9개 생성·파티션 수 검증, 스크립트 재실행해도 성공(멱등). 값은 `infra/.env`(`infra/.env.example` 참고). 로컬 Kafka는 자동 토픽 생성을 끈다
 - [ ] 공용 `Dockerfile`: multi-stage, `ARG MODULE`, BuildKit Gradle 캐시, **Pinpoint agent 3.1.1 포함**(`-javaagent`, `applicationName`/`agentId`/`PINPOINT_COLLECTOR_HOST`는 env)
 - [ ] `deploy/docker-compose.yml`: `fds-net` + `infra-net`(external) + Pinpoint Docker 네트워크(external), 서비스별 `mem_limit`(ADR-0008 표), 호스트 노출은 gateway만
 - [ ] `.env.example`, `deploy/.env.example`: 자격증명 키만 적는다. fallback 기본값을 두지 않는다 (로컬 compose용 `infra/.env.example`은 작성함)
@@ -249,5 +249,6 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [x] **Kafka**: 순수 `kafka-clients` producer. 설정은 HOCON(`fake-pg.kafka.*`): `acks=all`, `enable.idempotence=true`, `StringSerializer`, key = `userId`. 값은 `ContractJson`으로 직렬화한 envelope. 레코드 timestamp는 지정하지 않는다 (SIM001 §2.5)
 - [x] `POST /v1/payments`: `Idempotency-Key` 필수, 발행 ack 후 200, `PENDING → PUBLISHED` 흐름 (SIM001 §6.1). 선택 필드 `simulatedApprovedAt` (미래면 거부)
 - [x] 테스트 (Kotest, 13개 통과): 같은 키 재요청이면 같은 `txnId` / 발행 실패 시 503 후 재시도하면 같은 `txnId`로 발행 / 페이로드 스냅샷. DB 테스트는 embedded-postgres를 fake-pg 테스트에서 직접 띄운다 (shared testFixtures를 쓰지 않는다)
-- [ ] 로컬 compose에서 curl로 확인 → 홈서버에서 확인 (DoD)
+- [x] 로컬 compose에서 curl로 확인 — 2026-10-18 완료: 승인 200, 같은 키 재요청은 같은 `txnId`·재발행 없음, `simulatedApprovedAt` 반영, 키 누락 400. 토픽에 `userId` 키로 계약 형식 이벤트, 레코드 timestamp는 CreateTime(발행 시각), DB는 `PUBLISHED`
+- [ ] 홈서버에서 확인 (DoD): `create-topics.sh` 실행 + `fds_fakepg`에 `V1__payment.sql` 적용 필요
 - 장애 주입 API(`/api/fakepg/faults`)와 Pinpoint agent는 M1에서 붙인다

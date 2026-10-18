@@ -94,7 +94,7 @@ spring:
 
 > Kafka 직렬화·Redis·Eureka 공통 설정은 `config-repo/application.yml`(공통)에 있다. 여기에 다시 쓰지 않는다.
 > 서비스마다 직렬화를 다르게 설정하면 같은 이벤트를 서로 다르게 해석하게 되고, 그 순간 계약이 깨진다(ADR-0007).
-> 시크릿(webhook URL 등)은 평문으로 두지 않는다. 환경변수 또는 `{cipher}` 로 둔다.
+> 시크릿(webhook URL 등)은 평문으로 두지 않는다. 환경변수(`${ENV_NAME}`)로만 둔다. `{cipher}`는 쓰지 않는다 (ADR-0008).
 
 생성 후에는 `.env.example` 과 `deploy/docker-compose.yml` 의 해당 서비스 environment 에 `<UPPER>_DB` 를 추가해야
 부팅된다는 점을 안내한다. 값은 **`host:port/database` 만** 적는다. 스킴은 위 yml 이 붙인다.

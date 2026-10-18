@@ -78,21 +78,32 @@ lab-server 값을 출발점으로 쓰고, **최신 patch를 확인해서 고정�
 
 | 항목 | lab-server | FDS 목표 | 확정 | 메모 |
 |---|---|---|---|---|
-| Spring Boot | 4.0.0 | 4.1.x (최소 4.1.1) | ☐ | 4.2 GA(2026-11) 후 업그레이드 PR을 따로 |
-| Spring Cloud | 2025.1.0 | 2025.1.x 중 Boot 4.1 호환 라인 (2025.1.2+) | ☐ | 호환표: spring.io/projects/spring-cloud |
-| Kotlin | 2.3.0 | 2.3.x | ☐ | JVM_25 타깃 |
-| JDK toolchain | 25 | 25 (0-1 결과에 따라) | ☐ | `gradle-daemon-jvm.properties`도 같이 |
-| Gradle | 9.1 | JDK 25를 지원하는 9.x | ☐ | |
-| Exposed | 1.5.1 | 1.5.x | ☐ | core / r2dbc / json / java-time |
-| kotlinx-coroutines | 1.11.0 (BOM override) | Exposed 요구 버전 | ☐ | 루트에서 `kotlin-coroutines.version` override |
-| spring-kafka | Boot BOM | Boot BOM | - | 버전을 직접 지정하지 않는다 |
-| Ktor | - | 3.x 최신 | ☐ | M0에서는 convention plugin만 |
-| embedded-postgres | 2.2.2 | 동일 이상 | ☐ | |
-| Redisson | 4.6.1 (`-data-40` 교체) | 4.x 최신 (`-data-41` 기본값) | ☐ | ADR-0010 |
-| Caffeine | - | Boot BOM | - | 로컬 캐시 전용 |
-| Kotest / MockK / Konsist | - | 최신 | ☐ | |
-| Testcontainers | - | Boot BOM | - | Redis/Kafka 어댑터 테스트용 |
-| Pinpoint agent | - | collector와 같은 버전 | ☐ | |
+| Spring Boot | 4.0.0 | 4.1.x (최소 4.1.1) | **4.1.1** | 4.1 라인 최신. 4.2 GA(2026-11) 후 업그레이드 PR을 따로 |
+| Spring Cloud | 2025.1.0 | 2025.1.x 중 Boot 4.1 호환 라인 | **2025.1.3** | start.spring.io 호환표: Boot `[4.0.0, 4.2.0-M1)` |
+| Kotlin | 2.3.0 | 2.3.x | **2.3.21** | Boot 4.1.1 BOM 관리값과 같다. 2.4.21이 나와 있지만 ADR-0001대로 2.3 라인 유지. Ktor 3.6.0이 stdlib 2.3.21을 요구한다 |
+| JDK toolchain | 25 | 25 (0-1 결과에 따라) | **25** | `gradle-daemon-jvm.properties`도 같이. S1에서 최종 확인 |
+| Gradle | 9.1 | JDK 25를 지원하는 9.x | **9.3.1** | KGP 2.3.20~2.3.21의 공식 지원 범위가 Gradle 7.6.3~**9.3.0**이다. 최신 9.8.1은 범위 밖이라 쓰지 않는다 (9.3.1은 같은 라인의 patch) |
+| Exposed | 1.5.1 | 1.5.x | **1.5.1** | core / r2dbc / json / java-time. 1.5 라인 최신 patch. 1.6.0이 나와 있지만 ADR-0006이 1.5.x라 올리려면 ADR부터 고친다 |
+| kotlinx-coroutines | 1.11.0 (BOM override) | Exposed 요구 버전 | **1.11.0** | Boot 4.1.1 BOM은 1.10.2. 루트에서 `kotlin-coroutines.version`을 1.11.0으로 override (Exposed가 1.11.0을 요구) |
+| spring-kafka | Boot BOM | Boot BOM | 4.1.1 (BOM) | 버전을 직접 지정하지 않는다 |
+| kafka-clients (시뮬레이션 앱) | - | Boot BOM과 같게 | **4.2.1** | fake-pg·traffic-bot은 Spring이 아니라 직접 지정. FDS 서비스가 BOM으로 받는 값과 맞춘다. 브로커 4.0.2와 호환 |
+| Jackson 3 (contracts · 시뮬레이션 앱) | Boot BOM | Boot BOM과 같게 | **3.1.5** | `ContractJson`이 쓰는 버전. Spring이 아닌 모듈도 Boot BOM 값과 맞춘다 (최신 3.2.3은 쓰지 않는다) |
+| r2dbc-postgresql (fake-pg) | Boot BOM | Boot BOM과 같게 | **1.1.2.RELEASE** | 서비스는 BOM, fake-pg는 직접 지정 |
+| Ktor | - | 3.x 최신 | **3.6.0** | server + client |
+| embedded-postgres | 2.2.2 | 동일 이상 | **2.2.2** | 최신 |
+| Redisson | 4.6.1 (`-data-40` 교체) | 4.x 최신 (`-data-41` 기본값) | **4.8.0** | starter 4.8.0의 기본 의존이 `redisson-spring-data-41`임을 확인. 교체 불필요 (ADR-0010) |
+| Caffeine | - | Boot BOM | 3.2.4 (BOM) | 로컬 캐시 전용 |
+| Kotest | - | 최신 | **6.2.6** | runner · property · `kotest-extensions-spring` 모두 같은 버전 (6.x부터 `io.kotest` 그룹에 합쳐짐) |
+| MockK | - | 최신 | **1.14.11** | |
+| Konsist | - | 최신 | **0.18.1** | |
+| Testcontainers | - | Boot BOM | 2.0.5 (BOM) | Redis/Kafka 어댑터 테스트용 |
+| Spotless (Gradle plugin) | - | 최신 | **8.10.4** | |
+| ktlint | - | 최신 | **1.8.0** | Spotless에서 지정 |
+| kotlin-logging | - | 최신 | **8.0.4** | `io.github.oshai:kotlin-logging-jvm` |
+| Pinpoint agent | - | collector와 같은 버전 | **3.1.1** | collector 3.1.1 (ADR-0008) |
+
+> 조사일 2026-10-18. 출처: Maven Central 메타데이터, `spring-boot-dependencies:4.1.1` BOM, start.spring.io 호환표, Kotlin 공식 KGP–Gradle 호환표.
+> Kotlin 호환 확인: Ktor 3.6.0(stdlib 2.3.21 요구), Kotest 6.2.6·MockK 1.14.11(2.2.21 이상), Exposed 1.5.x(2.3 라인)이 모두 Kotlin 2.3.21과 맞는다.
 
 ## 2. Gradle 골격
 

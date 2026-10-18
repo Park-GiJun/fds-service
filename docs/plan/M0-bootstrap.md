@@ -141,7 +141,7 @@ lab-server 값을 출발점으로 쓰고, **최신 patch를 확인해서 고정�
 lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는다.** 하나씩 이해하면서 다시 쓴다.
 
 > 2026-10-18 Claude 작성 (사용자 요청). 테스트 9개 통과(embedded-postgres). Spring 쪽은 **자동 설정**(`META-INF/spring/...AutoConfiguration.imports`)으로 서비스에 붙는다 — 서비스의 컴포넌트 스캔(`com.gijun.fds.<svc>`) 밖이라서다.
-> 자동 설정이 실제 Spring 컨텍스트에서 동작하는지는 S3 스파이크 앱에서 확인한다.
+> 자동 설정이 실제 Spring 컨텍스트에서 동작하는 것은 S3 스파이크 앱에서 확인했다 (MANUAL 강제, 토픽 검증). 그때 `before = KafkaAutoConfiguration` 순서 때문에 `@ConditionalOnBean` 빈이 등록되지 않던 버그를 찾아 `after`로 고쳤다.
 
 - [x] `TransactionPort` (`write { }` / `read { }`, 중첩되면 바깥 트랜잭션에 합류) — `shared.application.port.outbound`. 중첩 합류·롤백 테스트 통과
 - [x] `ExposedDatabases.connect()`: 기동 시 메타데이터 warm-up, **재시도 1회 고정** — 블록 예외 시 1회만 실행되는 것 확인 (S2 통과 기준 ③)
@@ -223,7 +223,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 |---|---|---|---|
 | S1 | | | |
 | S2 | | | |
-| S3 | | | |
+| S3 | **suspend 리스너 실패 → runBlocking 경계로 확정.** suspend: 키 순서 위반 2122/5000(같은 파티션 동시 처리). runBlocking: 위반 0. 크래시 후 유실 0, MANUAL 중복 961(poll 묶음 커밋) · MANUAL_IMMEDIATE 중복 0이지만 처리량 1/2.7 → MANUAL 유지. asyncAcks=false. shared 자동 설정 순서 버그 발견·수정 | 2026-10-18 | ADR-0009, CLAUDE.md, code-convention §3.3·§5 |
 | S4 | | | |
 | S5 | | | |
 | S6 | | | |
@@ -232,7 +232,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 ## 9. 문서·규칙 (Claude 담당)
 
 - [x] 프로젝트 `CLAUDE.md` 초안 작성 (2026-10-16): 코드 규칙(헥사고날 패키지, 네이밍, `TransactionPort`, Kafka 규칙, F001 불변식, 리뷰 체크리스트)
-- [ ] 골격 PR이 머지된 뒤 `CLAUDE.md`를 실제 경로·클래스명에 맞춰 개정하고, 스파이크 S3 결과(suspend 리스너 가능 여부)를 반영
+- [ ] 골격 PR이 머지된 뒤 `CLAUDE.md`를 실제 경로·클래스명에 맞춰 개정 (S3 결과 반영은 완료: 리스너 suspend 금지)
 - [ ] §8 결과를 받아 ADR 0001/0006/0008/0009 개정
 - [ ] 골격 PR 리뷰: Konsist 규칙, convention plugin 중복, 시크릿 누출 확인
 

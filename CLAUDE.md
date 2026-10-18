@@ -77,7 +77,7 @@
 - 리스너 `concurrency` ≤ 파티션 수. 리스너 안에서 레코드 처리를 **별도 코루틴으로 fire-and-forget 하지 않는다** (순서와 ack가 모두 깨진다).
 - 레코드 오류는 `DefaultErrorHandler`(지수 백오프)로 재시도하고, 계속 실패하면 `{topic}.DLT`로 보낸다. **인프라 장애는 DLT로 보내지 않는다.**
 - Producer는 `KafkaTemplate.send()`의 ack를 기다린 뒤에 다음 단계로 간다.
-- 리스너를 `suspend`로 쓸 수 있는지는 M0 스파이크 S3에서 확인한다. 안 되면 리스너 안에 `runBlocking` 경계를 두고, 그 경계를 application으로 내리지 않는다.
+- **`@KafkaListener`를 `suspend fun`으로 쓰지 않는다** (M0 S3: 같은 파티션이 동시에 처리되어 키 순서가 깨졌다). 리스너는 일반 함수이고 메서드 안에만 `runBlocking(MDCContext()) { … }` 경계를 둔다. 그 경계를 application으로 내리지 않는다 (ADR-0009).
 - 소비자는 **멱등**이어야 한다 (at-least-once). 멱등 기록은 도메인 변경과 같은 트랜잭션에 넣는다.
 - DB 변경과 함께 나가야 하는 메시지(alert-service의 알림 발송 등)는 **outbox**에 같은 트랜잭션으로 적고 relay가 보낸다.
 
@@ -191,7 +191,7 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 - 묶음 파일명은 복수형이다(`<Agg>Commands.kt`, `<Agg>Dtos.kt`, `<Agg>PersistencePorts.kt`). 서로 다른 애그리거트를 한 파일에 섞지 않는다.
 - 아웃바운드 포트의 인프라 접미사는 고정이다: DB `Persistence`, Kafka `Message`, Redis `Cache`, HTTP `Client`.
 - 응답 DTO는 도메인 모델을 그대로 직렬화하지 않는다. 매핑은 DTO companion의 `from()`, 요청 쪽은 `toCommand()` / `toQuery()`.
-- **포트, 핸들러, WebAdapter, 리스너는 전부 `suspend fun`** 이다.
+- **포트, 핸들러, WebAdapter는 전부 `suspend fun`** 이다. Kafka 리스너만 예외로 일반 함수 + `runBlocking` 경계다 (ADR-0009).
 - application에서 Spring 어노테이션은 **핸들러의 `@Service` 하나만** 허용한다 (lab과 동일). `@Transactional`, `@Value` 등은 두지 않는다.
 - 도메인 모델은 **`<Name>Model`** 접미사를 붙인다 (`SpendingProfileModel`). 계약 페이로드는 `<Event>V<N>`.
 - 포매팅은 ktlint(`ktlint_official`)가 정한다. `./gradlew spotlessApply`. 세부 규칙은 `docs/conventions/code-convention.md`.

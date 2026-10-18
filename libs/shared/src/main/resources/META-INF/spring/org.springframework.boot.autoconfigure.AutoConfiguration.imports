@@ -1,0 +1,3 @@
+com.gijun.fds.shared.infrastructure.persistence.FdsPersistenceAutoConfiguration
+com.gijun.fds.shared.infrastructure.kafka.FdsKafkaAutoConfiguration
+com.gijun.fds.shared.web.FdsWebAutoConfiguration

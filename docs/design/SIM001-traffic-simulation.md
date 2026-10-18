@@ -9,10 +9,10 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 | 절 | 내용 | 상태 |
 |---|---|---|
 | §2 | 시뮬레이션 시계와 콜드스타트 (따라잡기 구간) | **결정됨** (2026-10-18) |
-| §3 | 페르소나와 금액 분포 | M1 설계에서 |
-| §4 | 시나리오 주입과 정답 발행 시점 | M1 설계에서 (시나리오 목록은 F001 §9) |
-| §5 | 제어 API (rate, 시나리오, 시작/정지) | M1 설계에서 |
-| §6 | fake-pg 지연·실패 주입 | M1 설계에서 |
+| §3 | 페르소나와 금액 분포 | **결정됨** (2026-10-18) |
+| §4 | 시나리오 주입과 정답 발행 시점 (시나리오 목록은 F001 §9) | **결정됨** (2026-10-18) |
+| §5 | 제어 API, 실행 명세(`sim.run.started.v1`) | **결정됨** (2026-10-18) |
+| §6 | fake-pg 결제 API, 승인–발행 정합성, 장애 주입 | **결정됨** (2026-10-18) |
 | §7 | 품질 리포트 (`simulation/quality-report`), 실행 간 FDS 상태 초기화 | **결정됨** (2026-10-18) |
 
 ## 2. 시뮬레이션 시계와 콜드스타트
@@ -43,6 +43,7 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 ### 2.4 fake-pg 계약
 - 결제 요청에 선택 필드 `simulatedApprovedAt`을 둔다. 있으면 fake-pg는 그 값을 `approvedAt`으로 쓰고, 없으면 자기 시계를 쓴다. 봇은 `CATCH_UP` 구간에서만 이 필드를 보낸다.
 - fake-pg는 `simulatedApprovedAt`이 벽시계보다 미래면 요청을 거부한다.
+- 결제 요청 전체 계약(멱등 키, 응답 순서)은 §6.1에 있다.
 - 이 필드는 fake-pg의 HTTP 요청에만 있다. Kafka 페이로드(`TransactionAuthorizedV1`)는 바뀌지 않는다. FDS는 `approvedAt`이 시뮬레이션 값인지 알 수 없다.
 
 ### 2.5 지켜야 할 것 (FDS 바깥 · 인프라)
@@ -75,6 +76,118 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 - **프로필 직접 주입**: 봇이 detection 소유 데이터에 쓰게 되어 ADR-0005 위반이고, 실제 처리 경로를 거치지 않는다.
 - **계속 가속하는 시계**: `approvedAt`이 미래가 되어 지연 지표가 음수가 되고 미래 파티션이 필요해진다.
 
+## 3. 페르소나와 금액 분포
+
+### 3.1 페르소나
+| 페르소나 (`Persona`) | 금액 분포 (log-normal, 중앙값 / σ) | 빈도 (하루 Poisson λ) | 목적 |
+|---|---|---|---|
+| `STUDENT` | 8,000원 / 0.6 | 1.0 | 소액 위주. FLOOR(30만 원)가 소액 오탐을 막는지 |
+| `OFFICE_WORKER` | 25,000원 / 0.7 | 0.7 | F001 §5.4 계산 예시와 같은 분포 |
+| `HIGH_SPENDER` | 150,000원 / 0.9 | 0.5 | `LEGIT_BIG_PURCHASE` 오탐 측정 |
+| `SUBSCRIBER` | 고정 금액 2~3종 (σ ≈ 0) | 주 1~2건 | 금액이 같아 MAD = 0인 경우, `MAD_EPS` 하한 검증 |
+
+- 기본 비율 `30 / 40 / 15 / 15`, 사용자 1만 명. 금액은 **100원 단위로 반올림**하고 최소 100원이다.
+- 사용자 등장: 95%는 `T0 − 90일`부터 있다. **5%는 따라잡기 구간 중간에 "신규 가입"으로 등장**한다 (`COLD_LARGE` 대상).
+- `userId`·`merchantId` 형식은 naming §10을 따른다. 가맹점·MCC는 페르소나별 가중치로 뽑는다 (탐지에는 쓰지 않는다).
+
+### 3.2 파라미터 위치
+- 기본값은 봇 HOCON(`sim.personas.<name>.median-krw` / `sigma` / `daily-rate`, `sim.persona-mix`)에 둔다.
+- 실행 시작 요청(§5)에서 덮어쓸 수 있다. 덮어쓴 값을 포함한 **최종 값 전체를 실행 명세(§5.3)에 남긴다.**
+
+## 4. 시나리오 주입과 정답 발행
+
+### 4.1 계획 주입
+실행을 시작할 때 seed로 **주입 계획**(어떤 사용자에게 어떤 가상 시각에 어떤 시나리오)을 먼저 만들고, 그 계획대로 거래를 만든다. 확률 주입은 쓰지 않는다 (시나리오별 표본 수가 흔들려 recall 신뢰구간이 불안정하다).
+
+| 시나리오 | 기본 수량 | 대상 | 규칙 |
+|---|---|---|---|
+| `SPIKE_10X` | 300건 | `STUDENT`·`OFFICE_WORKER` | **그 사용자가 자격(`n ≥ 10`, `spanDays ≥ 7`)을 갖춘 뒤에만** 넣는다. 금액은 봇이 아는 그 사용자의 최근 90일 최대치 × 8~15 |
+| `DRIFT` | 100명 | 전용 집단 | 4주 동안 매주 금액 중앙값 +10% |
+| `COLD_LARGE` | 100명 | 신규 가입 집단 | 가입 직후(첫 5건 안) 100만 원 이상 1건 |
+| `LEGIT_BIG_PURCHASE` | 200건 | `HIGH_SPENDER` | 100만 원 전후 1건 |
+| `NORMAL` | 나머지 전부 | 전원 | 페르소나 분포대로 |
+
+- 수량은 실행 시작 요청에서 바꿀 수 있고, 실행 명세에 남는다.
+- 시나리오 목록과 기대 결과는 F001 §9가 정본이다. 여기서는 주입 방법만 정한다.
+
+### 4.2 정답 발행 시점
+- `txnId`는 fake-pg가 만들므로, 봇은 **승인 응답(200)을 받은 뒤** `sim.ground-truth.recorded.v1`을 발행한다. 거절·실패한 결제는 정답도 없다.
+- 봇이 승인과 정답 발행 사이에 죽으면 "정답 없는 알림"이 생길 수 있다. 품질 리포트는 이를 **`UNKNOWN`** 으로 따로 센다.
+- 기각: 봇이 요청 ID를 만들어 FDS 이벤트에 싣는 방식. 시뮬레이션 사정으로 FDS 계약(`TransactionAuthorizedV1`)을 바꾸게 된다.
+
+## 5. 제어 API와 실행 명세
+
+### 5.1 traffic-bot 제어 API (Ktor, 19322)
+| 메서드 · 경로 | 내용 |
+|---|---|
+| `POST /api/sim/runs` | 실행 시작. 본문 = 실행 명세 초안(seed, 사용자 수, 페르소나 비율·파라미터, 시나리오 수량, `catchUpTps`). `runId`(UUIDv7)를 돌려준다 |
+| `GET /api/sim/runs/{runId}` | 상태, 현재 구간(`CATCH_UP`/`REALTIME`), 진행 카운터, 실행 명세 |
+| `PATCH /api/sim/runs/{runId}/rate` | 실시간 구간 rate 변경 |
+| `POST /api/sim/runs/{runId}/injections` | 실시간 구간 즉석 주입 (데모용). 정답도 발행한다 |
+| `POST /api/sim/runs/{runId}/stop` | 정지 |
+
+- **동시에 실행은 하나만** 허용한다. 실행 상태는 메모리에만 둔다. 봇이 재시작하면 같은 seed로 다시 돌린다.
+- **재현성 규칙**: 따라잡기 구간의 명세는 시작 시 고정한다. rate 변경과 즉석 주입은 `REALTIME`에서만 받는다 (`CATCH_UP` 중이면 409).
+- 경로는 FDS의 `/api/<svc>/…` 규칙을 따르되 `<svc>` 자리에 `sim`을 쓴다 (FDS 바깥).
+
+### 5.2 접근 경로
+봇은 FDS 바깥이라 gateway 뒤에 두지 않는다. 호스트에 포트를 노출하지 않고(ADR-0008), **SSH 터널로만 접근**한다.
+
+### 5.3 실행 명세 (`sim.run.started.v1`)
+- 실행을 시작하면 봇이 명세를 **`sim.run.started.v1`**(key = `runId`, 파티션 1)에 발행한다. 품질 리포트는 정답·알림과 함께 이 토픽을 읽는다 (§7.2).
+- 페이로드 `RunStartedV1`: `runId`, `seed`, `t0`, `catchUpDays`, `catchUpTps`, `userCount`, 페르소나 최종 파라미터와 비율, 시나리오 수량, `faultsEnabled`(시작 시점 fake-pg 장애 주입 상태, §6.3), `startedAt`.
+- 기각: 봇 API에서만 조회(재시작하면 사라진다), 정답 레코드마다 명세 싣기(중복이 너무 크다).
+
+## 6. fake-pg
+
+### 6.1 결제 API와 승인–발행 정합성
+`POST /v1/payments` (실제 PG를 흉내 내므로 FDS 경로 규칙을 따르지 않는다). 헤더 `Idempotency-Key`(봇이 만든 UUID) 필수, 본문은 `userId`, `merchantId`, `mcc`, `amount`, `currency`, `channel`, `country`, `cardMasked`, 선택 `simulatedApprovedAt`(§2.4).
+
+**이벤트 발행 ack를 받은 뒤에 200을 돌려준다.** "이벤트가 나갔다 ⇔ 승인 응답을 받았다 ⇔ 정답이 발행됐다"가 성립해서 리포트가 왜곡되지 않는다. outbox는 바깥 시스템 흉내로는 과해서 쓰지 않는다.
+
+| 단계 | 동작 |
+|---|---|
+| 1 | `Idempotency-Key`로 `payment` 조회. `PUBLISHED`면 저장된 `txnId`로 200 (재발행 없음) |
+| 2 | 없으면 승인/거절 판정. 거절이면 `DECLINED`로 저장하고 402 (이벤트 없음) |
+| 3 | 승인이면 새 `txnId`(`pg_<ULID>`)로 `PENDING` 저장. 이미 `PENDING`이면(이전 시도가 발행 중 실패) **그 `txnId`를 재사용** |
+| 4 | `payment.transaction.authorized.v1` 발행, ack 대기. 실패하면 503 (행은 `PENDING`으로 남아 재시도 때 3에서 재사용) |
+| 5 | `PUBLISHED`로 갱신 후 200 |
+
+- 4에서 ack를 못 받았지만 실제로는 기록된 경우, 재시도가 같은 `txnId`로 다시 발행한다. FDS는 멱등이라 문제없다 (중복 발행 장애 주입과 같은 효과).
+- 봇이 재시도를 포기하면 `PENDING` 행이 남고, 이벤트가 나갔을 수도 있다. 그 알림은 리포트에서 `UNKNOWN`이 된다.
+
+```sql
+-- fds_fakepg
+CREATE TABLE payment (
+  id               BIGSERIAL    PRIMARY KEY,
+  idempotency_key  UUID         NOT NULL,
+  txn_id           VARCHAR(64)  NOT NULL,
+  user_id          VARCHAR(64)  NOT NULL,
+  amount           BIGINT       NOT NULL,
+  currency         CHAR(3)      NOT NULL,
+  approved_at      TIMESTAMPTZ,              -- 승인일 때만
+  status           VARCHAR(32)  NOT NULL,    -- PENDING | PUBLISHED | DECLINED
+  created_at       TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  modified_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+
+  CONSTRAINT uq_payment_idempotency_key UNIQUE (idempotency_key),
+  CONSTRAINT uq_payment_txn_id UNIQUE (txn_id),
+  CONSTRAINT chk_payment_amount_positive CHECK (amount > 0)
+);
+```
+
+### 6.2 장애 주입 종류
+| 주입 | 설정 | 검증 대상 |
+|---|---|---|
+| 응답 지연 | 분포(고정 / 지수, 평균 ms) | 봇의 타임아웃·재시도 |
+| 승인 거절 | 거절률 | 거절 결제는 이벤트·정답이 없음 |
+| 이벤트 중복 발행 | 비율 (같은 이벤트를 두 번 발행) | detection 멱등(`processed`), alert-service UNIQUE |
+| 사용자 내 순서 뒤바뀜 | 비율 · 지연 시간 (일부 이벤트를 늦게 발행) | F001 §5.5 "순서가 뒤바뀐 이벤트" |
+
+### 6.3 운영
+- 런타임 토글 API `GET/PUT /api/fakepg/faults`. **기본값은 전부 꺼짐**이다. 봇과 같은 이유로 호스트에 노출하지 않는다 (§5.2).
+- 장애 주입은 동시성 때문에 seed로 재현되지 않는다. **품질 실행은 장애를 끄고 돌리고**, 장애 실험은 별도 실행으로 한다. 봇은 실행을 시작할 때 fake-pg 장애 상태를 조회해 실행 명세(`faultsEnabled`)에 남긴다. 실행 중에는 장애 설정을 바꾸지 않는다.
+
 ## 7. 품질 리포트
 
 ### 7.1 결정: 별도 일회성 배치 모듈 `simulation/quality-report`
@@ -85,6 +198,7 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 ### 7.2 입력과 처리
 | 입력 | 출처 | 읽는 방법 |
 |---|---|---|
+| 실행 명세 | `sim.run.started.v1` (§5.3) | 대상 `runId`의 명세 1건 |
 | 정답 | `sim.ground-truth.recorded.v1` | 실행 시점의 end offset까지 처음부터 읽는다 |
 | FDS 판정 | `fds.alert.raised.v1` (공개 이벤트 계약) | 같음 |
 

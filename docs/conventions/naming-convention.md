@@ -37,6 +37,7 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 | 시나리오 | **Scenario** | 봇이 거래를 만드는 패턴 (`SPIKE_10X` …) | Case, Pattern |
 | 시뮬레이션 시계 | **SimulationClock** | 봇이 거래 시각을 정하는 가상 시계 (SIM001 §2) | VirtualTime, FakeClock |
 | 시뮬레이션 구간 | **SimulationPhase** `CATCH_UP` / `REALTIME` | 과거를 따라잡는 구간 / 벽시계와 같은 구간 | Warmup, Backfill |
+| 시뮬레이션 실행 | **Run** · `runId` | 봇 실행 1회 (seed · 명세 · 정답이 묶이는 단위) | Session, Batch |
 | 페르소나 | **Persona** | 봇 가상 사용자의 소비 유형 | Profile(지출 프로필과 혼동) |
 | 정답 | **GroundTruth** | 봇이 심은 이상 여부 | Answer, Label(운영자 레이블과 혼동) |
 
@@ -159,6 +160,7 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 | `fds.alert.raised.v1` | fds | detection-service | `AlertRaisedV1` |
 | `fds.alert-case.labeled.v1` | fds | alert-service | `AlertCaseLabeledV1` |
 | `sim.ground-truth.recorded.v1` | sim (FDS 바깥) | traffic-bot | `GroundTruthRecordedV1` |
+| `sim.run.started.v1` | sim (FDS 바깥) | traffic-bot | `RunStartedV1` |
 
 **플랫폼 토픽 (예외)**: Spring Cloud Bus 토픽은 도메인 이벤트가 아니라서 `<event>.v<N>` 형식을 따르지 않는다. 이름은 `fds.platform.bus`로 고정한다 (`spring.cloud.bus.destination`). 기본값 `springCloudBus`는 쓰지 않는다.
 
@@ -221,6 +223,8 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 | `eventId` | 각 발행자 | UUIDv7 (시간 정렬) |
 | `alertId` | detection-service | **UUIDv5**(namespace 고정, `"<txnId>:<ruleSetVersion>"`) — 결정적 |
 | `caseId` | alert-service | UUIDv7 |
+| `runId` | traffic-bot | UUIDv7 |
+| `Idempotency-Key` (fake-pg 결제 요청 헤더) | traffic-bot | UUID |
 
 FDS는 외부 식별자(`userId`, `txnId`)를 **불투명 문자열**로 다룬다. 접두어를 파싱해서 의미를 꺼내지 않는다.
 

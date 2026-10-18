@@ -135,7 +135,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 
 ## 4. `libs/contracts` (서비스 간 약속만)
 
-- [ ] `FdsTopics`: `payment.transaction.authorized.v1`, `fds.alert.raised.v1`, `fds.alert-case.labeled.v1`, `sim.ground-truth.recorded.v1`, DLT 접미사 규칙
+- [ ] `FdsTopics`: `payment.transaction.authorized.v1`, `fds.alert.raised.v1`, `fds.alert-case.labeled.v1`, `sim.ground-truth.recorded.v1`, `sim.run.started.v1`, DLT 접미사 규칙
 - [ ] `EventEnvelope<T>`: `eventId`, `eventType`, `schemaVersion`, `occurredAt`, `producer`, `payload`
 - [ ] value class: `UserId`, `TxnId`, `Money(amount: Long, currency)` (음수 금지는 생성 시 검증)
 - [ ] `TransactionAuthorizedV1` 페이로드 (F001 §7.1). 나머지 페이로드는 M2/M3에서 추가한다
@@ -177,7 +177,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [ ] `infra/db/README.md`: 적용 순서와 방법 (사람이 직접 적용)
 - [ ] `infra/db/<service>/V1__init.sql`: `processed_event` 베이스라인만 (도메인 표는 M1~M3)
 - [ ] `infra/kafka/create-topics.sh`: 토픽을 **명시적으로 생성** (자동 생성에 기대지 않는다)
-  - `payment.transaction.authorized.v1` 파티션 12, `fds.alert.raised.v1` 6, `fds.alert-case.labeled.v1` 3, `sim.ground-truth.recorded.v1` 6, `fds.platform.bus` 1, 각 `.DLT`
+  - `payment.transaction.authorized.v1` 파티션 12, `fds.alert.raised.v1` 6, `fds.alert-case.labeled.v1` 3, `sim.ground-truth.recorded.v1` 6, `sim.run.started.v1` 1, `fds.platform.bus` 1, 각 `.DLT`
   - **`.DLT`는 원본과 같은 파티션 수로 만든다.** `DeadLetterPublishingRecoverer`는 기본적으로 원본과 같은 파티션 번호로 보내므로, DLT 파티션이 더 적으면 발행이 실패한다
   - RF = 1 (브로커 1대), retention 7d
   - **어떤 앱보다 먼저 실행한다.** 자동 생성으로 파티션 1개짜리가 이미 생겼다면 지우고 다시 만든다 (파티션 수를 나중에 늘리면 키 순서가 깨진다)

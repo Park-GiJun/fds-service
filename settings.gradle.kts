@@ -12,7 +12,8 @@ dependencyResolutionManagement {
 rootProject.name = "fds-service"
 
 // ── 공유 라이브러리 (실행 불가) ──
-include("libs:shared") // 기술 공통: TransactionPort · Exposed 헬퍼 · DomainException · Kafka 기반. 도메인 지식 금지
+include("libs:kernel") // 순수 Kotlin 예외 카테고리(DomainException · ErrorCode). domain 모듈이 의존하는 유일한 공유 모듈(contracts 제외)
+include("libs:shared") // 기술 공통: TransactionPort · Exposed 헬퍼 · GlobalExceptionHandler · Kafka 기반. 도메인 지식 금지
 include("libs:contracts") // 서비스 간 약속: FdsTopics · envelope · 페이로드 · ContractJson. Spring·Kafka·R2DBC 금지
 
 // ── 플랫폼 ──

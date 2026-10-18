@@ -4,5 +4,6 @@ plugins {
 }
 
 dependencies {
+    implementation(project(":libs:kernel")) // 도메인 예외 카테고리
     implementation(project(":libs:contracts"))
 }

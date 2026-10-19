@@ -12,7 +12,7 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 | §3 | 페르소나와 금액 분포 | **결정됨** (2026-10-18) |
 | §4 | 시나리오 주입과 정답 발행 시점 (시나리오 목록은 F001 §9) | **결정됨** (2026-10-18) |
 | §5 | 제어 API, 실행 명세(`sim.run.started.v1`) | **결정됨** (2026-10-18) |
-| §6 | fake-pg 결제 API, 승인–발행 정합성, 장애 주입 | **결정됨** (2026-10-18) |
+| §6 | fake-pg 결제 API, 승인–발행 정합성, 장애 주입 | **결정됨** (2026-10-18, 2026-10-19 원장식으로 변경) |
 | §7 | 품질 리포트 (`simulation/quality-report`), 실행 간 FDS 상태 초기화 | **결정됨** (2026-10-18) |
 
 ## 2. 시뮬레이션 시계와 콜드스타트
@@ -145,35 +145,49 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 
 **이벤트 발행 ack를 받은 뒤에 200을 돌려준다.** "이벤트가 나갔다 ⇔ 승인 응답을 받았다 ⇔ 정답이 발행됐다"가 성립해서 리포트가 왜곡되지 않는다. outbox는 바깥 시스템 흉내로는 과해서 쓰지 않는다.
 
+결제 기록은 **원장(append-only)** 이다. 행을 UPDATE·DELETE하지 않고, 상태가 바뀔 때마다 기록을 한 줄 추가한다. 같은 `Idempotency-Key`의 현재 상태는 그 키의 기록들로 판단한다.
+
+| 기록(`entry_type`) | 뜻 |
+|---|---|
+| `AUTHORIZED` | 승인 판정, `txnId` 발급. 아직 발행 ack를 받지 못했다 |
+| `DECLINED` | 거절 판정. 이벤트 없음 |
+| `PUBLISHED` | 발행 ack를 받았다 |
+
 | 단계 | 동작 |
 |---|---|
-| 1 | `Idempotency-Key`로 `payment` 조회. `PUBLISHED`면 저장된 `txnId`로 200 (재발행 없음) |
-| 2 | 없으면 승인/거절 판정. 거절이면 `DECLINED`로 저장하고 402 (이벤트 없음) |
-| 3 | 승인이면 새 `txnId`(`pg_<ULID>`)로 `PENDING` 저장. 이미 `PENDING`이면(이전 시도가 발행 중 실패) **그 `txnId`를 재사용** |
-| 4 | `payment.transaction.authorized.v1` 발행, ack 대기. 실패하면 503 (행은 `PENDING`으로 남아 재시도 때 3에서 재사용) |
-| 5 | `PUBLISHED`로 갱신 후 200 |
+| 1 | `Idempotency-Key`로 원장 조회. `PUBLISHED`가 있으면 그 `txnId`로 200 (재발행 없음). `DECLINED`가 있으면 402 |
+| 2 | 판정 기록이 없으면 승인/거절 판정. 거절이면 `DECLINED`를 추가하고 402 (이벤트 없음) |
+| 3 | 승인이면 새 `txnId`(`pg_<ULID>`)로 `AUTHORIZED`를 추가. 이미 `AUTHORIZED`만 있으면(이전 시도가 발행 중 실패) **그 `txnId`를 재사용** |
+| 4 | `payment.transaction.authorized.v1` 발행, ack 대기. 실패하면 503 (`AUTHORIZED`만 남아 재시도 때 3에서 재사용) |
+| 5 | `PUBLISHED`를 추가하고 200 |
 
 - 4에서 ack를 못 받았지만 실제로는 기록된 경우, 재시도가 같은 `txnId`로 다시 발행한다. FDS는 멱등이라 문제없다 (중복 발행 장애 주입과 같은 효과).
-- 봇이 재시도를 포기하면 `PENDING` 행이 남고, 이벤트가 나갔을 수도 있다. 그 알림은 리포트에서 `UNKNOWN`이 된다.
+- 봇이 재시도를 포기하면 `AUTHORIZED`만 남고, 이벤트가 나갔을 수도 있다. 그 알림은 리포트에서 `UNKNOWN`이 된다.
+- **중복은 제약이 막는다.** 같은 키로 요청이 동시에 와서 2·3·5단계 추가가 겹치면 한쪽이 UNIQUE 위반으로 실패한다. 실패한 쪽은 제약 이름(`ConstraintViolations`와 같은 방식)으로 판별해 1단계부터 다시 읽는다. 판정 기록(`AUTHORIZED`/`DECLINED`)은 키당 하나뿐이라, 같은 키가 승인과 거절을 함께 갖는 일은 없다.
+- 기록 하나만 읽어도 무슨 결제인지 알 수 있도록 모든 기록에 `userId`·금액·통화를 싣는다 (원장 행은 자기 완결적이다).
 
 ```sql
 -- fds_fakepg
-CREATE TABLE payment (
+CREATE TABLE payment_ledger (
   id               BIGSERIAL    PRIMARY KEY,
   idempotency_key  UUID         NOT NULL,
-  txn_id           VARCHAR(64)  NOT NULL,
+  entry_type       VARCHAR(32)  NOT NULL,    -- AUTHORIZED | DECLINED | PUBLISHED
+  txn_id           VARCHAR(64),              -- DECLINED 이면 NULL
   user_id          VARCHAR(64)  NOT NULL,
   amount           BIGINT       NOT NULL,
   currency         CHAR(3)      NOT NULL,
-  approved_at      TIMESTAMPTZ,              -- 승인일 때만
-  status           VARCHAR(32)  NOT NULL,    -- PENDING | PUBLISHED | DECLINED
+  approved_at      TIMESTAMPTZ,              -- AUTHORIZED · PUBLISHED 일 때만
   created_at       TIMESTAMPTZ  NOT NULL DEFAULT now(),
-  modified_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
 
-  CONSTRAINT uq_payment_idempotency_key UNIQUE (idempotency_key),
-  CONSTRAINT uq_payment_txn_id UNIQUE (txn_id),
-  CONSTRAINT chk_payment_amount_positive CHECK (amount > 0)
+  CONSTRAINT uq_payment_ledger_key_entry UNIQUE (idempotency_key, entry_type),
+  CONSTRAINT uq_payment_ledger_txn_entry UNIQUE (txn_id, entry_type),
+  CONSTRAINT chk_payment_ledger_amount_positive CHECK (amount > 0),
+  CONSTRAINT chk_payment_ledger_txn_id CHECK ((entry_type = 'DECLINED') = (txn_id IS NULL))
 );
+
+-- 판정은 키당 하나: AUTHORIZED 와 DECLINED 가 같은 키에 함께 있을 수 없다.
+CREATE UNIQUE INDEX uq_payment_ledger_key_decision
+  ON payment_ledger (idempotency_key) WHERE entry_type IN ('AUTHORIZED', 'DECLINED');
 ```
 
 ### 6.2 장애 주입 종류

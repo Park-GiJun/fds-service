@@ -249,10 +249,10 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 > 2026-10-19: 결제 기록을 상태 UPDATE(`payment`)에서 **원장(append-only, `payment_ledger`)** 으로 바꾸고 fake-pg를 처음부터 다시 만든다 (SIM001 §6.1). 이전 구현(9d12baa)에서 확인한 사실(Spring 없는 Exposed R2DBC 동작, `javaUUID()`)은 유효하다.
 
 - [x] 모듈 `simulation/fake-pg` (`fds.ktor-app`), 패키지 루트 `com.gijun.fds.fakepg`. 빌드 의존성(Exposed R2DBC · kafka-clients · embedded-postgres)만 잡힌 상태
-- [ ] **DB**: Exposed R2DBC를 직접 쓴다 (r2dbc-pool, 재시도 1회, 기동 시 메타데이터 warm-up). 트랜잭션 헬퍼는 fake-pg 안에 작게 둔다 (shared의 `TransactionPort`를 쓰지 않는다). 접속 정보는 env `FAKEPG_DB`, `DB_USERNAME`, `DB_PASSWORD`. `java.util.UUID` 컬럼은 Exposed 1.x에서 `javaUUID()`
-- [ ] **Kafka**: 순수 `kafka-clients` producer. 설정은 HOCON(`fake-pg.kafka.*`): `acks=all`, `enable.idempotence=true`, `StringSerializer`, key = `userId`. 값은 `ContractJson`으로 직렬화한 envelope. 레코드 timestamp는 지정하지 않는다 (SIM001 §2.5)
-- [ ] `POST /v1/payments`: `Idempotency-Key` 필수, 발행 ack 후 200, 원장 `AUTHORIZED → PUBLISHED` 기록 (SIM001 §6.1). 선택 필드 `simulatedApprovedAt` (미래면 거부)
-- [ ] 테스트 (Kotest): 같은 키 재요청이면 같은 `txnId` / 발행 실패 시 503 후 재시도하면 같은 `txnId`로 발행 / 원장에 UPDATE 없이 기록만 쌓임 / 같은 키 동시 요청에서 판정 기록이 하나 / 페이로드 스냅샷. `PaymentLedgerTableTest` 왕복 테스트. DB 테스트는 embedded-postgres를 fake-pg 테스트에서 직접 띄운다 (shared testFixtures를 쓰지 않는다)
+- [x] **DB**: Exposed R2DBC를 직접 쓴다 (r2dbc-pool, 재시도 1회, 기동 시 메타데이터 warm-up). 트랜잭션 헬퍼는 fake-pg 안에 작게 둔다 (shared의 `TransactionPort`를 쓰지 않는다). 접속 정보는 env `FAKEPG_DB`, `DB_USERNAME`, `DB_PASSWORD`. `java.util.UUID` 컬럼은 Exposed 1.x에서 `javaUUID()`
+- [x] **Kafka**: 순수 `kafka-clients` producer. 설정은 HOCON(`fake-pg.kafka.*`): `acks=all`, `enable.idempotence=true`, `StringSerializer`, key = `userId`. 값은 `ContractJson`으로 직렬화한 envelope. 레코드 timestamp는 지정하지 않는다 (SIM001 §2.5)
+- [x] `POST /v1/payments`: `Idempotency-Key` 필수, 발행 ack 후 200, 원장 `AUTHORIZED → PUBLISHED` 기록 (SIM001 §6.1). 선택 필드 `simulatedApprovedAt` (미래면 거부)
+- [x] 테스트 (Kotest, 2026-10-19 32개 통과): 같은 키 재요청이면 같은 `txnId` / 발행 실패 시 503 후 재시도하면 같은 `txnId`로 발행 / 원장에 UPDATE 없이 기록만 쌓임 / 같은 키 동시 요청에서 판정 기록이 하나 / 페이로드 스냅샷. `PaymentLedgerTableTest` 왕복 테스트. DB 테스트는 embedded-postgres를 fake-pg 테스트에서 직접 띄운다 (shared testFixtures를 쓰지 않는다)
 - [ ] 로컬 compose에서 curl로 확인. 로컬 `fds_fakepg`에 이전 `payment` 표가 있으면 지우고 `V1__payment_ledger.sql`을 적용한다
 - [ ] 홈서버에서 확인 (DoD): `create-topics.sh` 실행 + `fds_fakepg`에 `V1__payment_ledger.sql` 적용 필요
-- 장애 주입 API(`/api/fakepg/faults`)와 Pinpoint agent는 M1에서 붙인다
+- [x] 장애 주입 API(`/api/fakepg/faults`, SIM001 §6.2·§6.3)를 2026-10-19 M1에서 앞당겨 구현. traffic-bot(SIM001 §2~§5)도 같은 날 구현 (테스트 59개). Pinpoint agent는 M1에서 붙인다

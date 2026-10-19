@@ -1,6 +1,11 @@
 package com.gijun.fds.contracts
 
+import com.gijun.fds.contracts.message.GroundTruthRecordedV1
+import com.gijun.fds.contracts.message.PersonaSpecV1
+import com.gijun.fds.contracts.message.RunStartedV1
 import com.gijun.fds.contracts.message.TransactionAuthorizedV1
+import com.gijun.fds.contracts.vo.Scenario
+import com.gijun.fds.contracts.vo.SimulationPhase
 import com.gijun.fds.contracts.vo.TxnId
 import com.gijun.fds.contracts.vo.UserId
 import io.kotest.assertions.throwables.shouldThrowAny
@@ -9,7 +14,7 @@ import io.kotest.matchers.shouldBe
 import java.time.Instant
 
 // 계약 JSON 을 파일로 고정한다 (ADR-0007). 필드를 지우거나 이름을 바꾸거나 표현을 바꾸면 여기서 실패한다.
-// 스냅샷은 F001 §7.1 예시를 손으로 옮긴 것이다. 고쳐야 한다면 먼저 그 변경이 v{N+1} 토픽감인지 따진다.
+// 스냅샷은 F001 §7.1 · §7.4, SIM001 §5.3 을 손으로 옮긴 것이다. 고쳐야 한다면 먼저 그 변경이 v{N+1} 토픽감인지 따진다.
 class ContractSnapshotTest :
     FunSpec({
         val authorized =
@@ -75,5 +80,64 @@ class ContractSnapshotTest :
             val blankUser = snapshot(FdsTopics.TRANSACTION_AUTHORIZED_V1).replace("\"u_000123\"", "\"\"")
 
             shouldThrowAny { ContractJson.readEnvelope<TransactionAuthorizedV1>(blankUser) }
+        }
+
+        val groundTruth =
+            EventEnvelope.forTopic(
+                topic = FdsTopics.GROUND_TRUTH_RECORDED_V1,
+                eventId = "0192f0c4-7a1e-7000-8000-000000000002",
+                occurredAt = Instant.parse("2026-10-16T05:12:33.500Z"),
+                producer = "traffic-bot",
+                payload =
+                    GroundTruthRecordedV1(
+                        runId = "0192f0c0-0000-7000-8000-000000000001",
+                        phase = SimulationPhase.CATCH_UP,
+                        txnId = TxnId("pg_01JAH7Q4ZK3V9X2M5N8P6R1T0W"),
+                        scenario = Scenario.SPIKE_10X,
+                        expectedAnomaly = true,
+                    ),
+            )
+
+        val runStarted =
+            EventEnvelope.forTopic(
+                topic = FdsTopics.RUN_STARTED_V1,
+                eventId = "0192f0c4-7a1e-7000-8000-000000000003",
+                occurredAt = Instant.parse("2026-10-16T05:00:00Z"),
+                producer = "traffic-bot",
+                payload =
+                    RunStartedV1(
+                        runId = "0192f0c0-0000-7000-8000-000000000001",
+                        seed = 42,
+                        t0 = Instant.parse("2026-10-16T05:00:00Z"),
+                        catchUpDays = 90,
+                        catchUpTps = 500,
+                        userCount = 10_000,
+                        personas =
+                            listOf(
+                                PersonaSpecV1("OFFICE_WORKER", 40, 25_000, 0.7, 0.7, emptyList()),
+                                PersonaSpecV1("SUBSCRIBER", 15, 9_900, 0.0, 0.2, listOf(9_900, 14_900)),
+                            ),
+                        scenarioQuantities = mapOf(Scenario.SPIKE_10X to 300, Scenario.DRIFT to 100),
+                        faultsEnabled = false,
+                        startedAt = Instant.parse("2026-10-16T05:00:00Z"),
+                    ),
+            )
+
+        test("sim.ground-truth.recorded.v1 직렬화 결과가 스냅샷과 같고 다시 읽으면 같다") {
+            val json = snapshot(FdsTopics.GROUND_TRUTH_RECORDED_V1)
+
+            ContractJson.mapper.readTree(ContractJson.write(groundTruth)) shouldBe ContractJson.mapper.readTree(json)
+            ContractJson.readEnvelope<GroundTruthRecordedV1>(json) shouldBe groundTruth
+        }
+
+        test("sim.run.started.v1 직렬화 결과가 스냅샷과 같고 다시 읽으면 같다") {
+            val json = snapshot(FdsTopics.RUN_STARTED_V1)
+
+            ContractJson.mapper.readTree(ContractJson.write(runStarted)) shouldBe ContractJson.mapper.readTree(json)
+            ContractJson.readEnvelope<RunStartedV1>(json) shouldBe runStarted
+        }
+
+        test("정답의 expectedAnomaly 는 시나리오의 기대 결과와 같다 (F001 §9)") {
+            Scenario.entries.filter { it.isExpectedAnomaly } shouldBe listOf(Scenario.SPIKE_10X, Scenario.COLD_LARGE)
         }
     })

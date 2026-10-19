@@ -1,0 +1,14 @@
+{
+  "eventId": "0192f0c4-7a1e-7000-8000-000000000002",
+  "eventType": "sim.ground-truth.recorded",
+  "schemaVersion": 1,
+  "occurredAt": "2026-10-16T05:12:33.500Z",
+  "producer": "traffic-bot",
+  "payload": {
+    "runId": "0192f0c0-0000-7000-8000-000000000001",
+    "phase": "CATCH_UP",
+    "txnId": "pg_01JAH7Q4ZK3V9X2M5N8P6R1T0W",
+    "scenario": "SPIKE_10X",
+    "expectedAnomaly": true
+  }
+}

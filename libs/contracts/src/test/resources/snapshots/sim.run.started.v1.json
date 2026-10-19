@@ -1,0 +1,22 @@
+{
+  "eventId": "0192f0c4-7a1e-7000-8000-000000000003",
+  "eventType": "sim.run.started",
+  "schemaVersion": 1,
+  "occurredAt": "2026-10-16T05:00:00Z",
+  "producer": "traffic-bot",
+  "payload": {
+    "runId": "0192f0c0-0000-7000-8000-000000000001",
+    "seed": 42,
+    "t0": "2026-10-16T05:00:00Z",
+    "catchUpDays": 90,
+    "catchUpTps": 500,
+    "userCount": 10000,
+    "personas": [
+      { "persona": "OFFICE_WORKER", "ratioPercent": 40, "medianKrw": 25000, "sigma": 0.7, "dailyRate": 0.7, "fixedAmountsKrw": [] },
+      { "persona": "SUBSCRIBER", "ratioPercent": 15, "medianKrw": 9900, "sigma": 0.0, "dailyRate": 0.2, "fixedAmountsKrw": [9900, 14900] }
+    ],
+    "scenarioQuantities": { "SPIKE_10X": 300, "DRIFT": 100 },
+    "faultsEnabled": false,
+    "startedAt": "2026-10-16T05:00:00Z"
+  }
+}

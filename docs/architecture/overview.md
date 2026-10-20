@@ -17,6 +17,8 @@
 
 ```mermaid
 flowchart LR
+  CON["sim-console<br/>(React, 사용자 PC)"]
+
   subgraph SIM["시뮬레이션 영역 (MSA 외부 시스템 역할, Ktor)"]
     BOT["traffic-bot<br/>코루틴 + 스케줄러"]
     PG["fake-pg<br/>가짜 결제 승인 서버"]
@@ -40,6 +42,7 @@ flowchart LR
     PP["Pinpoint"]
   end
 
+  CON -- "제어 API (SSH 터널)" --> BOT
   BOT -- "HTTP 결제 요청" --> PG
   BOT -. "sim.ground-truth.recorded.v1" .-> K
   PG -- "payment.transaction.authorized.v1" --> K
@@ -66,6 +69,7 @@ flowchart LR
 | `alert-service` | Spring Boot WebFlux + Coroutines | 알림 케이스 저장, 중복 억제, 발송, 운영자 피드백 | PG `fds_alert` | O |
 | `fake-pg` | Ktor | 결제 승인 흉내, 승인 이벤트 발행 | PG `fds_fakepg` | X (외부 시스템 역할) |
 | `traffic-bot` | Ktor + Coroutines | 가상 사용자·거래 생성, 이상 시나리오 주입, 정답 발행 | 메모리 (DB 없음) | X |
+| `sim-console` | React + Vite + TypeScript | 봇 제어 화면. 봇 제어 API의 클라이언트일 뿐이고 사용자 PC에서 띄운다 ([SIM001 §5.4](../design/SIM001-traffic-simulation.md)) | 없음 | X (홈서버에 배포하지 않음) |
 
 **경계 원칙**
 - `fake-pg`와 `traffic-bot`은 "FDS 바깥 세상"이다. FDS 서비스는 이 둘을 HTTP로 호출하지 않고, Kafka 이벤트로만 받는다.
@@ -86,6 +90,7 @@ flowchart LR
 | Kafka | `spring-kafka` (Reactor Kafka 미사용, lab-server와 동일) | 수동 ack, concurrency ≤ 파티션 수, 키 `userId`, String + JSON. [ADR-0007](../adr/0007-event-schema-format.md), [ADR-0009](../adr/0009-kafka-client.md) |
 | 캐시/상태 | Redis: **Redisson** / 로컬: **Caffeine** | 프로필 저장소. Lua 미사용, `RBatch` 원자 모드로 갱신. Caffeine은 읽기 위주 데이터만. [ADR-0010](../adr/0010-redis-client.md) |
 | 시뮬레이터 | Ktor 3.x (server + client) | [ADR-0002](../adr/0002-ktor-for-simulation.md) |
+| 시뮬레이션 콘솔 | React + Vite + TypeScript (npm, Gradle 밖) | 봇 제어 API 클라이언트. [ADR-0002 개정](../adr/0002-ktor-for-simulation.md) |
 | 디스커버리/설정 | Eureka, Config Server (+ Spring Cloud Bus over Kafka로 refresh) | N100 메모리 예산 주의. [ADR-0008](../adr/0008-homeserver-infra.md) |
 | APM | Pinpoint (홈서버에 기동되어 있음, **FDS가 첫 연동**) | Ktor 구간 trace는 일부 끊길 수 있음 (§7) |
 | 테스트 | Kotest(+ property) / MockK, embedded-postgres, Testcontainers(Redis/Kafka), Konsist | JUnit Platform 위에서 실행. [컨벤션 §9](../conventions/code-convention.md) |
@@ -130,7 +135,7 @@ fds-service/
 ├── gradle/libs.versions.toml    # version catalog
 ├── platform/{config-server, discovery-server, api-gateway}
 ├── services/{detection-service, alert-service}/{domain, app}
-├── simulation/{fake-pg, traffic-bot, quality-report}   # quality-report: 일회성 CLI (상주 서비스 아님)
+├── simulation/{fake-pg, traffic-bot, quality-report, sim-console}   # quality-report: 일회성 CLI (상주 서비스 아님) / sim-console: React, npm (Gradle 밖)
 ├── libs/{kernel, shared, contracts}   # kernel: 예외 카테고리(순수) / shared: 기술 공통(TransactionPort …) / contracts: 토픽·페이로드·공유 값 타입
 ├── config-repo/                 # Config Server git backend (search-paths)
 ├── infra/{init-databases.sql, db/<service>/V*.sql, kafka/create-topics.sh, compose.yaml(로컬 개발 + 품질 실행)}

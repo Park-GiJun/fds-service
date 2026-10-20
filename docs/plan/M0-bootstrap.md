@@ -254,10 +254,16 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [ ] **DB**: Exposed R2DBC를 직접 쓴다 (r2dbc-pool, 재시도 1회, 기동 시 메타데이터 warm-up). 트랜잭션 헬퍼는 fake-pg 안에 작게 둔다 (shared의 `TransactionPort`를 쓰지 않는다). 접속 정보는 env `FAKEPG_DB`, `DB_USERNAME`, `DB_PASSWORD`. `java.util.UUID` 컬럼은 Exposed 1.x에서 `javaUUID()`
 - [ ] **Kafka**: 순수 `kafka-clients` producer. 설정은 HOCON(`fake-pg.kafka.*`): `acks=all`, `enable.idempotence=true`, `StringSerializer`, key = `userId`. 값은 `ContractJson`으로 직렬화한 envelope. 레코드 timestamp는 지정하지 않는다 (SIM001 §2.5)
 - [ ] `POST /v1/payments`: `Idempotency-Key` 필수, 발행 ack 후 200, 원장 `AUTHORIZED → PUBLISHED` 기록 (SIM001 §6.1). 선택 필드 `simulatedApprovedAt` (미래면 거부)
+  - [x] (2026-10-20) 뼈대: 요청·응답 DTO를 `payment/v1/PaymentDtos.kt`로 두고 `ContentNegotiation` + `ContractJson`으로 주고받는다. 응답은 아직 `status`만
+  - [x] (2026-10-20) `Idempotency-Key`가 없거나 정식 36자 UUID가 아니면 400 `INVALID_PAYMENT_REQUEST`. 예외는 `exception/FakePgException.kt`(sealed, 상태·코드를 들고 있다)이고 `StatusPages`가 응답으로 바꾼다
+  - [x] (2026-10-20) `CallLogging`으로 `Idempotency-Key`를 MDC `idempotencyKey`에 넣고 logback 패턴 `[%X{idempotencyKey}]`로 모든 로그에 찍는다 (naming §9)
+  - [ ] 같은 키 → 같은 결과, `txnId` 발급, 원장 기록, 발행 ack 후 200
 - [ ] 테스트 (Kotest): 같은 키 재요청이면 같은 `txnId` / 발행 실패 시 503 후 재시도하면 같은 `txnId`로 발행 / 원장에 UPDATE 없이 기록만 쌓임 / 같은 키 동시 요청에서 판정 기록이 하나 / 페이로드 스냅샷. `PaymentLedgerTableTest` 왕복 테스트. DB 테스트는 embedded-postgres를 fake-pg 테스트에서 직접 띄운다 (shared testFixtures를 쓰지 않는다)
 - [ ] 로컬 compose에서 curl로 확인 + 봇 종단 실행 (로컬 볼륨은 2026-10-20에 `down -v`로 초기화했고 `payment_ledger`가 적용돼 있다)
 - [ ] 홈서버에서 확인 (DoD): `create-topics.sh` 실행 + `fds_fakepg`에 `V1__payment_ledger.sql` 적용 필요
 - [ ] 장애 주입 API(`/api/fakepg/faults`, SIM001 §6.2·§6.3), traffic-bot(SIM001 §2~§5). M1 범위지만 fake-pg와 함께 앞당길 수 있다. Pinpoint agent는 M1에서 붙인다
+  - traffic-bot은 지금 `main()`에서 `Idempotency-Key`를 붙여 fake-pg에 한 번 요청하고 끝난다 (2026-10-20). 제어 API(SIM001 §5.1)를 만들려면 Ktor 서버로 바꿔야 한다
+- [ ] `simulation/sim-console` (SIM001 §5.4, ADR-0002 개정 2026-10-20): React + Vite + TypeScript, 봇 제어 API 클라이언트. **봇 제어 API가 먼저 있어야 한다.** 순서는 fake-pg 마무리 → 봇 제어 API → 콘솔. 스캐폴드할 때 `.gitignore`에 `node_modules`·`dist`를 넣는다
 
 **재작성 때 참고: 두 번째 구현의 로컬 검증 결과 (2026-10-20)**
 

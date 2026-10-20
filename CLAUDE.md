@@ -29,7 +29,7 @@
 - 웹 계층: **Spring WebFlux**. 코드는 Reactor 체인 대신 **코루틴(`suspend`)** 으로 쓴다
 - 영속성: **Exposed DSL(R2DBC)** + PostgreSQL (홈서버 공유 인스턴스, DB-per-service)
 - 메시징: **`spring-kafka`** (Reactor Kafka 미사용) · 캐시/상태: Redis(**Redisson**, Lua 미사용) + Caffeine(로컬) · APM: Pinpoint
-- 시뮬레이션: **Ktor** (`traffic-bot`, `fake-pg`)
+- 시뮬레이션: **Ktor** (`traffic-bot`, `fake-pg`) · 콘솔: **React + Vite + TypeScript** (`sim-console`, npm, Gradle 밖)
 
 ## 누가 무엇을 만드는가
 
@@ -136,7 +136,7 @@ fds-service/
 ├─ gradle/libs.versions.toml  버전은 여기 한 곳에서만 관리
 ├─ platform/                  discovery-server · config-server · api-gateway
 ├─ services/<svc>/{domain,app}
-├─ simulation/                fake-pg · traffic-bot (Ktor) · quality-report (일회성 CLI)
+├─ simulation/                fake-pg · traffic-bot (Ktor) · quality-report (일회성 CLI) · sim-console (React)
 ├─ libs/                      kernel · shared · contracts
 ├─ config-repo/               Config Server 백엔드 (application.yml = 공통, <svc>.yml = 포트/DB/group-id)
 ├─ infra/                     init-databases.sql · db/<svc>/V*.sql · kafka/create-topics.sh · compose.yaml(로컬 개발 + 품질 실행, SIM001 §7.5)
@@ -157,6 +157,7 @@ fds-service/
 | `fake-pg` | 19320 | `fds_fakepg` | 가짜 결제 승인, `payment.transaction.authorized.v1` 발행 |
 | `traffic-bot` | 19322 | - | 가상 사용자·거래 생성, 이상 시나리오 주입, 정답 발행 |
 | `quality-report` | - | - | 일회성 CLI. 정답과 `fds.alert.raised.v1`을 맞춰 품질 리포트 작성 (상주하지 않음, SIM001 §7) |
+| `sim-console` | - | - | 봇 제어 화면 (React SPA). 사용자 PC에서 Vite dev로 띄우고 홈서버에 배포하지 않는다 (SIM001 §5.4) |
 
 - **서비스를 쉽게 늘리지 않는다.** N100 홈서버라 JVM 하나가 곧 메모리 예산이다. 새 기능은 먼저 기존 서비스 중 어디에 속하는지 본다.
 - `fake-pg`와 `traffic-bot`은 **FDS 바깥 시스템**이다. Eureka/Config에 붙이지 않는다. FDS 서비스가 이 둘을 HTTP로 호출하지 않는다.
@@ -201,6 +202,7 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 - 봇은 **자기가 심은 이상 거래의 정답**을 `sim.ground-truth.recorded.v1`에 발행한다. 시나리오 이름은 F001 §9 표를 따른다.
 - **시뮬레이션 앱은 `libs/contracts`에만 의존한다. `libs/shared`를 쓰지 않는다** (바깥 시스템, ADR-0002). fake-pg의 DB는 Exposed R2DBC를 직접 쓰고 트랜잭션 헬퍼를 앱 안에 둔다. Kafka는 순수 `kafka-clients`다.
 - 봇의 금액 분포는 페르소나별 log-normal이다. 시나리오와 rate는 제어 API로 바꿀 수 있게 한다.
+- **`sim-console`은 봇 제어 API의 클라이언트일 뿐이다.** 상태를 갖지 않고, Kafka·fake-pg에 직접 붙지 않으며, 규칙(409 등)을 따로 판단하지 않는다. 봇에 CORS를 열지 않고 Vite 프록시 + SSH 터널로 부른다. 콘솔이 하는 일은 전부 curl로도 할 수 있어야 한다 (SIM001 §5.4).
 - 봇의 시간·난수는 seed를 줄 수 있게 만든다. 같은 seed면 같은 거래열이 나와야 품질 리포트를 재현할 수 있다.
 - 콜드스타트는 **가상 시계 따라잡기**로 푼다: `T0 − 90일`에서 출발해 현재를 따라잡고(`CATCH_UP`) 실시간(`REALTIME`)으로 바뀐다. 가상 시계는 벽시계를 앞지르지 않는다 (`docs/design/SIM001-traffic-simulation.md`).
 - Kafka 레코드 timestamp는 **발행 시각 그대로** 둔다. `approvedAt`을 넣으면 보존 7일 때문에 과거 거래가 바로 삭제 대상이 된다.

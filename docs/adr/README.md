@@ -3,7 +3,7 @@
 | # | 제목 | 상태 |
 |---|---|---|
 | [0001](0001-baseline-stack.md) | 기본 스택: Kotlin 2.3 + Spring Boot 4.1 + Spring Cloud 2025.1, JDK 25 | Accepted |
-| [0002](0002-ktor-for-simulation.md) | Ktor는 시뮬레이션 영역(traffic-bot, fake-pg)에만 사용 | Accepted |
+| [0002](0002-ktor-for-simulation.md) | Ktor는 시뮬레이션 영역(traffic-bot, fake-pg)에만 사용. 콘솔은 React SPA (2026-10-20 개정) | Accepted |
 | [0003](0003-sync-inter-service-client.md) | OpenFeign 미사용. 쓰기는 Kafka, 읽기만 HTTP Interface | Accepted |
 | [0004](0004-async-post-auth-detection.md) | Phase 1은 승인 후 비동기 탐지 | Accepted |
 | [0005](0005-profile-ownership.md) | 지출 프로필은 detection-service가 소유하고 userId 파티션으로 직렬 처리 | Accepted |

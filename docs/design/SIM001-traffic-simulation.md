@@ -11,7 +11,7 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 | §2 | 시뮬레이션 시계와 콜드스타트 (따라잡기 구간) | **결정됨** (2026-10-18) |
 | §3 | 페르소나와 금액 분포 | **결정됨** (2026-10-18) |
 | §4 | 시나리오 주입과 정답 발행 시점 (시나리오 목록은 F001 §9) | **결정됨** (2026-10-18) |
-| §5 | 제어 API, 실행 명세(`sim.run.started.v1`) | **결정됨** (2026-10-18) |
+| §5 | 제어 API, 실행 명세(`sim.run.started.v1`), 시뮬레이션 콘솔(§5.4) | **결정됨** (2026-10-18, 콘솔은 2026-10-20) |
 | §6 | fake-pg 결제 API, 승인–발행 정합성, 장애 주입 | **결정됨** (2026-10-18, 2026-10-19 원장식으로 변경) |
 | §7 | 품질 리포트 (`simulation/quality-report`), 실행 간 FDS 상태 초기화 | **결정됨** (2026-10-18) |
 
@@ -146,17 +146,37 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 - 경로는 FDS의 `/api/<svc>/…` 규칙을 따르되 `<svc>` 자리에 `sim`을 쓴다 (FDS 바깥).
 
 ### 5.2 접근 경로
-봇은 FDS 바깥이라 gateway 뒤에 두지 않는다. 호스트에 포트를 노출하지 않고(ADR-0008), **SSH 터널로만 접근**한다.
+봇은 FDS 바깥이라 gateway 뒤에 두지 않는다. 호스트에 포트를 노출하지 않고(ADR-0008), **SSH 터널로만 접근**한다. 시뮬레이션 콘솔(§5.4)도 같은 터널을 쓴다.
 
 ### 5.3 실행 명세 (`sim.run.started.v1`)
 - 실행을 시작하면 봇이 명세를 **`sim.run.started.v1`**(key = `runId`, 파티션 1)에 발행한다. 품질 리포트는 정답·알림과 함께 이 토픽을 읽는다 (§7.2).
 - 페이로드 `RunStartedV1`: `runId`, `seed`, `t0`, `catchUpDays`, `catchUpTps`, `userCount`, 페르소나 최종 파라미터와 비율, 시나리오 수량, `faultsEnabled`(시작 시점 fake-pg 장애 주입 상태, §6.3), `startedAt`.
 - 기각: 봇 API에서만 조회(재시작하면 사라진다), 정답 레코드마다 명세 싣기(중복이 너무 크다).
 
+### 5.4 시뮬레이션 콘솔 (`simulation/sim-console`, 2026-10-20)
+봇을 화면에서 돌리는 React + Vite + TypeScript SPA다 (ADR-0002 개정). **§5.1 제어 API의 클라이언트일 뿐**이라 콘솔이 할 수 있는 일은 전부 curl로도 할 수 있다.
+
+```
+[사용자 PC] sim-console (Vite dev) ──/api/sim/* 프록시──▶ SSH 터널 ──▶ [홈서버] traffic-bot 19322
+```
+
+| 화면 요소 | 부르는 API |
+|---|---|
+| 실행 시작 폼: seed, 사용자 수, 페르소나 비율, 시나리오 수량, `catchUpTps`, `stopAfterCatchUp` | `POST /api/sim/runs` |
+| 상태 패널: 상태, 구간(`CATCH_UP`/`REALTIME`), 진행 카운터, 실행 명세. 몇 초마다 새로 읽는다 | `GET /api/sim/runs/{runId}` |
+| rate 슬라이더 (`REALTIME`에서만 켠다) | `PATCH /api/sim/runs/{runId}/rate` |
+| 즉석 주입 버튼 `SPIKE_10X` · `LEGIT_BIG_PURCHASE` (`REALTIME`에서만 켠다) | `POST /api/sim/runs/{runId}/injections` |
+| 정지 버튼 | `POST /api/sim/runs/{runId}/stop` |
+
+- 콘솔은 상태를 갖지 않는다. 실행 상태의 정본은 봇이고, 콘솔은 화면을 다시 띄우면 봇에서 다시 읽는다.
+- `CATCH_UP` 중 rate 변경·주입은 봇이 409로 거절한다 (§5.1 재현성 규칙). 콘솔은 버튼을 꺼 둘 뿐이고 규칙을 따로 판단하지 않는다.
+- 봇에 CORS를 열지 않는다. 콘솔은 Vite 프록시로 같은 출처처럼 부른다.
+- 콘솔은 Kafka나 fake-pg에 직접 붙지 않는다. fake-pg 장애 주입 토글(§6.3) 화면은 지금 범위가 아니다.
+
 ## 6. fake-pg
 
 ### 6.1 결제 API와 승인–발행 정합성
-`POST /v1/payments` (실제 PG를 흉내 내므로 FDS 경로 규칙을 따르지 않는다). 헤더 `Idempotency-Key`(봇이 만든 UUID) 필수, 본문은 `userId`, `merchantId`, `mcc`, `amount`, `currency`, `channel`, `country`, `cardMasked`, 선택 `simulatedApprovedAt`(§2.4).
+`POST /v1/payments` (실제 PG를 흉내 내므로 FDS 경로 규칙을 따르지 않는다). 헤더 `Idempotency-Key`(봇이 만든 UUID) 필수 — 없거나 정식 36자 UUID가 아니면 400 `INVALID_PAYMENT_REQUEST` (`UUID.fromString`은 `1-2-3-4-5` 같은 짧은 값도 받아 주므로 길이를 먼저 본다), 본문은 `userId`, `merchantId`, `mcc`, `amount`, `currency`, `channel`, `country`, `cardMasked`, 선택 `simulatedApprovedAt`(§2.4).
 
 **이벤트 발행 ack를 받은 뒤에 200을 돌려준다.** "이벤트가 나갔다 ⇔ 승인 응답을 받았다 ⇔ 정답이 발행됐다"가 성립해서 리포트가 왜곡되지 않는다. outbox는 바깥 시스템 흉내로는 과해서 쓰지 않는다.
 

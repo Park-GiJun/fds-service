@@ -115,6 +115,7 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 | bootJar 이름 | `<module>` (`archiveBaseName`) | `detection-service.jar` |
 | convention plugin id | `fds.<역할>` | `fds.kotlin`, `fds.spring-service`, `fds.domain`, `fds.ktor-app`, `fds.testing` |
 | version catalog 키 | kebab-case, 라이브러리는 `<그룹>-<모듈>` | `exposed-r2dbc`, `kotest-property` |
+| Gradle 밖 모듈 (npm) | 디렉터리 이름 = `package.json`의 `name`. Gradle `settings`에 넣지 않는다 | `simulation/sim-console` (`"name": "sim-console"`) |
 
 > **왜 group을 서비스마다 나누나**: 서비스마다 `domain`, `app`이라는 같은 이름의 프로젝트가 생긴다. group까지 같으면 Gradle이 `com.gijun.fds:domain` 두 개를 같은 모듈로 보고 의존성 충돌로 처리할 수 있다. group을 나누면 좌표가 겹치지 않는다.
 
@@ -209,7 +210,7 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 | metric 이름 | `fds.<subject>.<measure>` (Micrometer dot.case) | `fds.evaluation.duration`, `fds.rule.hits`, `fds.alert.raised`, `fds.notification.sent`, `fds.kafka.dlt.records`, `fds.rule-set.rejected` |
 | metric 태그 | snake_case 키, 값 개수가 유한한 것만 | `rule_id=R-AMT-001`, `severity=HIGH`, `result=failure`, `channel=slack` |
 | 금지 태그 | `userId`, `txnId`처럼 값 개수가 끝없는 것 | |
-| MDC 키 | camelCase, 용어집 식별자 | `txnId`, `userId`, `eventId`, `alertId`, `caseId` |
+| MDC 키 | camelCase, 용어집 식별자 | `txnId`, `userId`, `eventId`, `alertId`, `caseId`, `idempotencyKey`(fake-pg, `Idempotency-Key` 헤더) |
 | Pinpoint `applicationName` | `fds-<module 짧은 이름>` (**24자 이하** 제한) | `fds-detection`, `fds-alert`, `fds-gateway`, `fds-fakepg` |
 | Pinpoint `agentId` | `<applicationName>-<n>` (24자 이하) | `fds-detection-1` |
 

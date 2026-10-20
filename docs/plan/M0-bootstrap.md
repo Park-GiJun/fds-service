@@ -247,12 +247,21 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 설계 정본은 [SIM001 §2.4 · §6](../design/SIM001-traffic-simulation.md). 바깥 시스템이므로 **`libs/contracts`에만 의존하고 `libs/shared`는 쓰지 않는다** (ADR-0002).
 
 > 2026-10-19: 결제 기록을 상태 UPDATE(`payment`)에서 **원장(append-only, `payment_ledger`)** 으로 바꾸고 fake-pg를 처음부터 다시 만든다 (SIM001 §6.1). 이전 구현(9d12baa)에서 확인한 사실(Spring 없는 Exposed R2DBC 동작, `javaUUID()`)은 유효하다.
+>
+> 2026-10-20: 두 번째 구현(306b2b0 fake-pg · 087dee8 traffic-bot)을 로컬에서 종단 검증한 뒤, 사용자가 처음부터 직접 다시 만들기로 하고 **fake-pg·traffic-bot 구현을 다시 걷어냈다.** 모듈 뼈대(빌드 파일 · 진입점 · 설정)와 `V1__payment_ledger.sql`, contracts(`GroundTruthRecordedV1` · `RunStartedV1` · `Scenario`)는 남겼다. 검증 결과는 아래 "재작성 때 참고"에 둔다.
 
 - [x] 모듈 `simulation/fake-pg` (`fds.ktor-app`), 패키지 루트 `com.gijun.fds.fakepg`. 빌드 의존성(Exposed R2DBC · kafka-clients · embedded-postgres)만 잡힌 상태
-- [x] **DB**: Exposed R2DBC를 직접 쓴다 (r2dbc-pool, 재시도 1회, 기동 시 메타데이터 warm-up). 트랜잭션 헬퍼는 fake-pg 안에 작게 둔다 (shared의 `TransactionPort`를 쓰지 않는다). 접속 정보는 env `FAKEPG_DB`, `DB_USERNAME`, `DB_PASSWORD`. `java.util.UUID` 컬럼은 Exposed 1.x에서 `javaUUID()`
-- [x] **Kafka**: 순수 `kafka-clients` producer. 설정은 HOCON(`fake-pg.kafka.*`): `acks=all`, `enable.idempotence=true`, `StringSerializer`, key = `userId`. 값은 `ContractJson`으로 직렬화한 envelope. 레코드 timestamp는 지정하지 않는다 (SIM001 §2.5)
-- [x] `POST /v1/payments`: `Idempotency-Key` 필수, 발행 ack 후 200, 원장 `AUTHORIZED → PUBLISHED` 기록 (SIM001 §6.1). 선택 필드 `simulatedApprovedAt` (미래면 거부)
-- [x] 테스트 (Kotest, 2026-10-19 32개 통과): 같은 키 재요청이면 같은 `txnId` / 발행 실패 시 503 후 재시도하면 같은 `txnId`로 발행 / 원장에 UPDATE 없이 기록만 쌓임 / 같은 키 동시 요청에서 판정 기록이 하나 / 페이로드 스냅샷. `PaymentLedgerTableTest` 왕복 테스트. DB 테스트는 embedded-postgres를 fake-pg 테스트에서 직접 띄운다 (shared testFixtures를 쓰지 않는다)
-- [ ] 로컬 compose에서 curl로 확인. 로컬 `fds_fakepg`에 이전 `payment` 표가 있으면 지우고 `V1__payment_ledger.sql`을 적용한다
+- [ ] **DB**: Exposed R2DBC를 직접 쓴다 (r2dbc-pool, 재시도 1회, 기동 시 메타데이터 warm-up). 트랜잭션 헬퍼는 fake-pg 안에 작게 둔다 (shared의 `TransactionPort`를 쓰지 않는다). 접속 정보는 env `FAKEPG_DB`, `DB_USERNAME`, `DB_PASSWORD`. `java.util.UUID` 컬럼은 Exposed 1.x에서 `javaUUID()`
+- [ ] **Kafka**: 순수 `kafka-clients` producer. 설정은 HOCON(`fake-pg.kafka.*`): `acks=all`, `enable.idempotence=true`, `StringSerializer`, key = `userId`. 값은 `ContractJson`으로 직렬화한 envelope. 레코드 timestamp는 지정하지 않는다 (SIM001 §2.5)
+- [ ] `POST /v1/payments`: `Idempotency-Key` 필수, 발행 ack 후 200, 원장 `AUTHORIZED → PUBLISHED` 기록 (SIM001 §6.1). 선택 필드 `simulatedApprovedAt` (미래면 거부)
+- [ ] 테스트 (Kotest): 같은 키 재요청이면 같은 `txnId` / 발행 실패 시 503 후 재시도하면 같은 `txnId`로 발행 / 원장에 UPDATE 없이 기록만 쌓임 / 같은 키 동시 요청에서 판정 기록이 하나 / 페이로드 스냅샷. `PaymentLedgerTableTest` 왕복 테스트. DB 테스트는 embedded-postgres를 fake-pg 테스트에서 직접 띄운다 (shared testFixtures를 쓰지 않는다)
+- [ ] 로컬 compose에서 curl로 확인 + 봇 종단 실행 (로컬 볼륨은 2026-10-20에 `down -v`로 초기화했고 `payment_ledger`가 적용돼 있다)
 - [ ] 홈서버에서 확인 (DoD): `create-topics.sh` 실행 + `fds_fakepg`에 `V1__payment_ledger.sql` 적용 필요
-- [x] 장애 주입 API(`/api/fakepg/faults`, SIM001 §6.2·§6.3)를 2026-10-19 M1에서 앞당겨 구현. traffic-bot(SIM001 §2~§5)도 같은 날 구현 (테스트 59개). Pinpoint agent는 M1에서 붙인다
+- [ ] 장애 주입 API(`/api/fakepg/faults`, SIM001 §6.2·§6.3), traffic-bot(SIM001 §2~§5). M1 범위지만 fake-pg와 함께 앞당길 수 있다. Pinpoint agent는 M1에서 붙인다
+
+**재작성 때 참고: 두 번째 구현의 로컬 검증 결과 (2026-10-20)**
+
+- 통과한 것: 같은 키로 재요청하면 같은 `txnId`가 오고 발행은 키당 1건이었다. 봇(seed 42, 사용자 200, 90일 따라잡기)으로 12,067건 승인, 정답과 거래가 1:1, 원장 `AUTHORIZED` 수 = `PUBLISHED` 수, 사용자별 파티션 고정, 사용자별 `approvedAt` 역전 0, `SPIKE_10X`는 직전 90일 최대치의 8.2~12.3배. 새 구현의 비교 기준으로 쓸 수 있다
+- 결함: `approvedAt`을 나노초(Windows 시계)로 응답·발행하고 원장에는 마이크로초로 반올림해 저장해서, 재요청 응답과 재발행 이벤트의 값이 첫 발행과 달랐다 → 만들 때 마이크로초로 자른다
+- 관찰: 따라잡기 처리량이 약 150 tps였다 (설정 500, Windows 로컬). 사용자 1만 명이면 따라잡기에 1시간이 넘게 걸린다
+- 미정: 같은 키에 본문(금액 등)이 다른 요청을 어떻게 할지 SIM001 §6.1에 규칙이 없다 (이전 구현은 첫 결과를 그대로 돌려줬다)

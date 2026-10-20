@@ -15,6 +15,7 @@ dependencies {
     "implementation"(catalogLibrary("ktor-server-status-pages"))
     "implementation"(catalogLibrary("ktor-serialization-jackson3"))
     "implementation"(catalogLibrary("kotlin-logging"))
+    "implementation"(catalogLibrary("ktor-server-call-logging"))
     "runtimeOnly"(catalogLibrary("logback-classic"))
 
     "testImplementation"(catalogLibrary("ktor-server-test-host"))

@@ -1,6 +1,6 @@
 package com.gijun.fds.fakepg.infrastructure.persistence.payment
 
-import com.gijun.fds.fakepg.payment.PaymentLedgerEntryType
+import com.gijun.fds.fakepg.payment.domain.PaymentLedgerEntryType
 import java.time.Instant
 import java.time.ZoneOffset
 import org.jetbrains.exposed.v1.core.Column

@@ -3,7 +3,7 @@ package com.gijun.fds.fakepg
 import com.gijun.fds.contracts.ContractJson
 import com.gijun.fds.fakepg.exception.ErrorResponse
 import com.gijun.fds.fakepg.exception.FakePgException
-import com.gijun.fds.fakepg.payment.paymentRoutes
+import com.gijun.fds.fakepg.payment.web.paymentRoutes
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.http.ContentType
 import io.ktor.serialization.jackson3.JacksonConverter

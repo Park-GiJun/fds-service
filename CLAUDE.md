@@ -201,6 +201,7 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 
 - 봇은 **자기가 심은 이상 거래의 정답**을 `sim.ground-truth.recorded.v1`에 발행한다. 시나리오 이름은 F001 §9 표를 따른다.
 - **시뮬레이션 앱은 `libs/contracts`에만 의존한다. `libs/shared`를 쓰지 않는다** (바깥 시스템, ADR-0002). fake-pg의 DB는 Exposed R2DBC를 직접 쓰고 트랜잭션 헬퍼를 앱 안에 둔다. Kafka는 순수 `kafka-clients`다.
+- **시뮬레이션 앱은 헥사고날을 쓰지 않는다.** 앱당 Gradle 모듈 하나, 패키지로 `<feature>/(domain · service · web)` + `infrastructure/(persistence · kafka · client)`만 나눈다. 의존은 `web → service → domain`, `service → infrastructure` 방향, `domain`·`service`는 Ktor·Exposed·kafka-clients 타입을 쓰지 않는다. 포트·UseCase·Command/Result DTO와 DI 프레임워크는 두지 않는다 (SIM001 §8).
 - 봇의 금액 분포는 페르소나별 log-normal이다. 시나리오와 rate는 제어 API로 바꿀 수 있게 한다.
 - **`sim-console`은 봇 제어 API의 클라이언트일 뿐이다.** 상태를 갖지 않고, Kafka·fake-pg에 직접 붙지 않으며, 규칙(409 등)을 따로 판단하지 않는다. 봇에 CORS를 열지 않고 Vite 프록시 + SSH 터널로 부른다. 콘솔이 하는 일은 전부 curl로도 할 수 있어야 한다 (SIM001 §5.4).
 - 봇의 시간·난수는 seed를 줄 수 있게 만든다. 같은 seed면 같은 거래열이 나와야 품질 리포트를 재현할 수 있다.

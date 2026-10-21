@@ -14,6 +14,7 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 | §5 | 제어 API, 실행 명세(`sim.run.started.v1`), 시뮬레이션 콘솔(§5.4) | **결정됨** (2026-10-18, 콘솔은 2026-10-20) |
 | §6 | fake-pg 결제 API, 승인–발행 정합성, 장애 주입 | **결정됨** (2026-10-18, 2026-10-19 원장식으로 변경) |
 | §7 | 품질 리포트 (`simulation/quality-report`), 실행 간 FDS 상태 초기화 | **결정됨** (2026-10-18) |
+| §8 | 시뮬레이션 앱 내부 구조 (헥사고날 대신 가벼운 레이어) | **결정됨** (2026-10-21) |
 
 ## 2. 시뮬레이션 시계와 콜드스타트
 
@@ -302,3 +303,38 @@ CREATE UNIQUE INDEX uq_payment_ledger_key_decision
 - **traffic-bot 안에서 채점**: 상주 프로세스가 수십만 건의 상태를 계속 들고 있어야 하고(`mem_limit` 512m), 재시작하면 결과가 사라진다.
 - **수동 SQL**: 정답이 DB에 없고, FDS DB를 바깥에서 조인하면 경계를 어긴다.
 - **Kafka Connect / ksqlDB**: 홈서버에 없는 인프라라 메모리 예산을 넘는다.
+
+## 8. 앱 내부 구조 (fake-pg · traffic-bot, 2026-10-21)
+
+### 8.1 결정: 헥사고날 대신 MVC식 가벼운 레이어
+FDS 서비스의 헥사고날 + CQRS(포트, UseCase, Command/Result DTO, domain 모듈 분리)는 시뮬레이션 앱에 쓰지 않는다.
+바깥 시스템 흉내라 로직이 작고, 그 형식을 갖추면 코드보다 껍데기가 더 커진다. **Gradle 모듈은 앱당 하나**이고, 레이어는 패키지로만 나눈다.
+
+```
+com.gijun.fds.<app>/
+├─ <App>Application.kt          Ktor 모듈 조립: 플러그인 설치, 라우트 등록, 객체 생성·연결
+├─ <feature>/                   기능 단위 (예: payment)
+│   ├─ domain/                   <Name>Model · enum · 판정 같은 순수 로직
+│   ├─ service/                  <Feature>Service: 흐름 (예: 원장 조회 → 판정 → 기록 → 발행 → 기록)
+│   └─ web/                      이 앱이 여는 HTTP
+│       ├─ <Feature>Routes.kt     HTTP ↔ 서비스 호출. 판단하지 않는다
+│       └─ v1/<Feature>Dtos.kt    요청·응답 DTO (외부 계약이라 버전 패키지에 둔다)
+├─ infrastructure/
+│   ├─ persistence/<feature>/    <Agg>Table · <Agg>Repository (Exposed)
+│   ├─ kafka/                    producer (kafka-clients)
+│   └─ client/<target>/          다른 시스템 HTTP 호출 + 그 DTO (예: traffic-bot → fake-pg, v1/)
+└─ exception/                   앱 예외 · 오류 응답
+```
+
+### 8.2 지키는 것 (최소한)
+- **의존 방향은 `web → service → domain`, `service → infrastructure`** 다. 거꾸로 부르지 않고, `domain`은 아무 레이어도 부르지 않는다.
+- **`domain`·`service`는 Ktor·Exposed·kafka-clients 타입을 쓰지 않는다.** 표 정의와 SQL은 `infrastructure/persistence`에만, `ProducerRecord`는 `infrastructure/kafka`에만 둔다. 값 타입은 contracts의 `UserId`·`TxnId`·`Money`를 쓴다.
+- 모델 이름은 FDS와 같이 `<Name>Model`이다 (`PaymentLedgerEntryModel`). Table은 `toModel(row)`·`assign(statement, model)`을 같은 파일에 둔다.
+- 트랜잭션은 서비스가 연다 (앱 안의 작은 헬퍼, §6 · ADR-0002). Repository는 트랜잭션을 열지 않는다.
+- 포트 인터페이스는 만들지 않는다. 서비스는 Repository·producer 구현을 직접 받는다. **테스트에서 바꿔 끼워야 하는 것**(예: 발행 실패를 흉내 낼 producer)만 인터페이스로 뺀다.
+- DI 프레임워크는 쓰지 않는다. `<App>Application.kt`의 `module()`에서 생성자로 연결한다.
+- `libs/shared`를 쓰지 않는다는 규칙(ADR-0002)과 Kotest·ktlint 같은 코드 컨벤션(`code-convention.md`)은 그대로 적용한다.
+
+### 8.3 기각한 대안
+- **FDS와 같은 헥사고날**: UseCase·Command·Result·포트가 기능마다 붙어 바깥 흉내 앱 치고 무겁다. Konsist 규칙도 FDS 서비스용이다.
+- **domain을 Gradle 모듈로 분리** (`fake-pg/domain`): 판정 로직이 작아 모듈 경계로 얻는 것이 없다. 위 의존 규칙은 패키지로 지킨다.

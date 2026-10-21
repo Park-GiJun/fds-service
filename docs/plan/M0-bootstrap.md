@@ -254,7 +254,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [ ] **DB**: Exposed R2DBC를 직접 쓴다 (r2dbc-pool, 재시도 1회, 기동 시 메타데이터 warm-up). 트랜잭션 헬퍼는 fake-pg 안에 작게 둔다 (shared의 `TransactionPort`를 쓰지 않는다). 접속 정보는 env `FAKEPG_DB`, `DB_USERNAME`, `DB_PASSWORD`. `java.util.UUID` 컬럼은 Exposed 1.x에서 `javaUUID()`
 - [ ] **Kafka**: 순수 `kafka-clients` producer. 설정은 HOCON(`fake-pg.kafka.*`): `acks=all`, `enable.idempotence=true`, `StringSerializer`, key = `userId`. 값은 `ContractJson`으로 직렬화한 envelope. 레코드 timestamp는 지정하지 않는다 (SIM001 §2.5)
 - [ ] `POST /v1/payments`: `Idempotency-Key` 필수, 발행 ack 후 200, 원장 `AUTHORIZED → PUBLISHED` 기록 (SIM001 §6.1). 선택 필드 `simulatedApprovedAt` (미래면 거부)
-  - [x] (2026-10-20) 뼈대: 요청·응답 DTO를 `payment/v1/PaymentDtos.kt`로 두고 `ContentNegotiation` + `ContractJson`으로 주고받는다. 응답은 아직 `status`만
+  - [x] (2026-10-20) 뼈대: 요청·응답 DTO를 `payment/web/v1/PaymentDtos.kt`로 두고 `ContentNegotiation` + `ContractJson`으로 주고받는다. 응답은 아직 `status`만
   - [x] (2026-10-20) `Idempotency-Key`가 없거나 정식 36자 UUID가 아니면 400 `INVALID_PAYMENT_REQUEST`. 예외는 `exception/FakePgException.kt`(sealed, 상태·코드를 들고 있다)이고 `StatusPages`가 응답으로 바꾼다
   - [x] (2026-10-20) `CallLogging`으로 `Idempotency-Key`를 MDC `idempotencyKey`에 넣고 logback 패턴 `[%X{idempotencyKey}]`로 모든 로그에 찍는다 (naming §9)
   - [ ] 같은 키 → 같은 결과, `txnId` 발급, 원장 기록, 발행 ack 후 200

@@ -1,8 +1,8 @@
 package com.gijun.fds.trafficbot
 
 import com.gijun.fds.contracts.ContractJson
-import com.gijun.fds.trafficbot.payment.v1.PaymentRequest
-import com.gijun.fds.trafficbot.payment.v1.PaymentResponse
+import com.gijun.fds.trafficbot.infrastructure.client.fakepg.v1.PaymentRequest
+import com.gijun.fds.trafficbot.infrastructure.client.fakepg.v1.PaymentResponse
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body

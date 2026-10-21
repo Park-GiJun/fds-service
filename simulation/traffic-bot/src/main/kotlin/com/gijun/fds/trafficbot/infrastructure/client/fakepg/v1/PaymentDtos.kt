@@ -1,4 +1,4 @@
-package com.gijun.fds.trafficbot.payment.v1
+package com.gijun.fds.trafficbot.infrastructure.client.fakepg.v1
 
 /** fake-pg 결제 요청 본문 (SIM001 §6.1). 봇과 fake-pg 는 서로 다른 시스템이라 각자 정의한다. */
 data class PaymentRequest(

@@ -313,18 +313,19 @@ FDS 서비스의 헥사고날 + CQRS(포트, UseCase, Command/Result DTO, domain
 ```
 com.gijun.fds.<app>/
 ├─ <App>Application.kt          Ktor 모듈 조립: 플러그인 설치, 라우트 등록, 객체 생성·연결
-├─ <feature>/                   기능 단위 (예: payment)
-│   ├─ domain/                   <Name>Model · enum · 판정 같은 순수 로직
-│   ├─ service/                  <Feature>Service: 흐름 (예: 원장 조회 → 판정 → 기록 → 발행 → 기록)
-│   └─ web/                      이 앱이 여는 HTTP
-│       ├─ <Feature>Routes.kt     HTTP ↔ 서비스 호출. 판단하지 않는다
-│       └─ v1/<Feature>Dtos.kt    요청·응답 DTO (외부 계약이라 버전 패키지에 둔다)
+├─ domain/<feature>/            <Name>Model · enum · 판정 같은 순수 로직
+├─ service/<feature>/           <Feature>Service: 흐름 (예: 원장 조회 → 판정 → 기록 → 발행 → 기록)
+├─ web/<feature>/               이 앱이 여는 HTTP
+│   ├─ <Feature>Routes.kt        HTTP ↔ 서비스 호출. 판단하지 않는다
+│   └─ v1/<Feature>Dtos.kt       요청·응답 DTO (외부 계약이라 버전 패키지에 둔다)
 ├─ infrastructure/
 │   ├─ persistence/<feature>/    <Agg>Table · <Agg>Repository (Exposed)
 │   ├─ kafka/                    producer (kafka-clients)
 │   └─ client/<target>/          다른 시스템 HTTP 호출 + 그 DTO (예: traffic-bot → fake-pg, v1/)
 └─ exception/                   앱 예외 · 오류 응답
 ```
+
+**레이어 우선**으로 나눈다 (2026-10-22). 최상위 패키지가 레이어이고, 그 아래에 기능(`payment` …)을 둔다. FDS 서비스의 application이 레이어 우선인 것과 같은 방향이다.
 
 ### 8.2 지키는 것 (최소한)
 - **의존 방향은 `web → service → domain`, `service → infrastructure`** 다. 거꾸로 부르지 않고, `domain`은 아무 레이어도 부르지 않는다.

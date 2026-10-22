@@ -1,11 +1,17 @@
 package com.gijun.fds.fakepg.infrastructure.persistence.payment
 
+import com.gijun.fds.contracts.vo.Money
+import com.gijun.fds.contracts.vo.TxnId
+import com.gijun.fds.contracts.vo.UserId
+import com.gijun.fds.fakepg.domain.payment.PaymentLedgerEntryModel
 import com.gijun.fds.fakepg.domain.payment.PaymentLedgerEntryType
 import java.time.Instant
 import java.time.ZoneOffset
 import org.jetbrains.exposed.v1.core.Column
+import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.core.java.javaUUID
+import org.jetbrains.exposed.v1.core.statements.UpdateBuilder
 import org.jetbrains.exposed.v1.javatime.timestampWithTimeZone
 
 /**
@@ -41,6 +47,30 @@ object PaymentLedgerTable : Table("payment_ledger") {
 
     /** txnId 당 기록 종류 하나. */
     const val UQ_TXN_ENTRY = "uq_payment_ledger_txn_entry"
+
+    fun toModel(row: ResultRow): PaymentLedgerEntryModel =
+        PaymentLedgerEntryModel(
+            idempotencyKey = row[idempotencyKey],
+            entryType = row[entryType],
+            txnId = row[txnId]?.let(::TxnId),
+            userId = UserId(row[userId]),
+            money = Money(row[amount], row[currency]),
+            approvedAt = row[approvedAt],
+        )
+
+    // id · createdAt 은 DB 가 채운다.
+    fun assign(
+        statement: UpdateBuilder<*>,
+        entry: PaymentLedgerEntryModel,
+    ) {
+        statement[idempotencyKey] = entry.idempotencyKey
+        statement[entryType] = entry.entryType
+        statement[txnId] = entry.txnId?.value
+        statement[userId] = entry.userId.value
+        statement[amount] = entry.money.amount
+        statement[currency] = entry.money.currency
+        statement[approvedAt] = entry.approvedAt
+    }
 }
 
 // TIMESTAMPTZ 를 UTC Instant 로 다룬다 (CLAUDE.md 도메인 값 규칙). shared 의 instant() 는 쓸 수 없어 여기 둔다 (ADR-0002).

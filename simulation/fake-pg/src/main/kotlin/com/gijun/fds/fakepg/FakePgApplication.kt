@@ -3,11 +3,13 @@ package com.gijun.fds.fakepg
 import com.gijun.fds.contracts.ContractJson
 import com.gijun.fds.fakepg.exception.ErrorResponse
 import com.gijun.fds.fakepg.exception.FakePgException
+import com.gijun.fds.fakepg.infrastructure.persistence.FakePgDatabase
 import com.gijun.fds.fakepg.web.payment.paymentRoutes
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.http.ContentType
 import io.ktor.serialization.jackson3.JacksonConverter
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.application.install
 import io.ktor.server.netty.EngineMain
 import io.ktor.server.plugins.calllogging.CallLogging
@@ -24,6 +26,9 @@ fun main(args: Array<String>) {
 
 /** application.conf 가 부르는 진입 모듈. */
 fun Application.module() {
+    val database = FakePgDatabase.connect(dbSettings())
+    monitor.subscribe(ApplicationStopped) { database.close() }
+
     install(CallLogging) {
         mdc("idempotencyKey") { call -> call.request.headers["Idempotency-Key"] }
     }
@@ -40,4 +45,14 @@ fun Application.module() {
     }
 
     log.info { "fake-pg 기동" }
+}
+
+private fun Application.dbSettings(): FakePgDatabase.Settings {
+    val db = environment.config.config("fake-pg.db")
+    return FakePgDatabase.Settings(
+        url = db.property("url").getString(),
+        username = db.property("username").getString(),
+        password = db.property("password").getString(),
+        poolSize = db.property("pool-size").getString().toInt(),
+    )
 }

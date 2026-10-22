@@ -203,7 +203,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [ ] `infra/db/README.md`: 적용 순서와 방법 (사람이 직접 적용)
 - [ ] `infra/db/<service>/V1__init.sql`: `processed_event` 베이스라인만 (도메인 표는 M1~M3)
 - [x] **(7a)** `infra/db/fake-pg/V1__payment_ledger.sql`: `payment_ledger` 원장 (SIM001 §6.1, 2026-10-19 `payment` 표에서 교체). fake-pg보다 먼저 홈서버와 로컬에 적용한다
-- [x] `infra/kafka/create-topics.sh`: 토픽을 **명시적으로 생성** (자동 생성에 기대지 않는다). 2026-10-18 작성, **홈서버에는 아직 실행하지 않음**
+- [x] `infra/kafka/create-topics.sh`: 토픽을 **명시적으로 생성** (자동 생성에 기대지 않는다). 2026-10-18 작성, **2026-10-22 홈서버 실행 완료** (FDS 토픽이 없는 상태에서 생성, 9개 파티션 수 검증 통과. 원격에서 `KAFKA_TOPICS_CMD`=Kafka 4.0.2 CLI, `BOOTSTRAP`=호스트 `:9094`로 실행)
   - DLT는 FDS 서비스가 구독하는 토픽(authorized, alert.raised, labeled)에만 만든다. `sim.*`은 quality-report가 읽기만 하고 bus는 Spring Cloud Bus용이라 DLT가 없다
   - `payment.transaction.authorized.v1` 파티션 12, `fds.alert.raised.v1` 6, `fds.alert-case.labeled.v1` 3, `sim.ground-truth.recorded.v1` 6, `sim.run.started.v1` 1, `fds.platform.bus` 1, 각 `.DLT`
   - **`.DLT`는 원본과 같은 파티션 수로 만든다.** `DeadLetterPublishingRecoverer`는 기본적으로 원본과 같은 파티션 번호로 보내므로, DLT 파티션이 더 적으면 발행이 실패한다
@@ -260,7 +260,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
   - [ ] 같은 키 → 같은 결과, `txnId` 발급, 원장 기록, 발행 ack 후 200
 - [ ] 테스트 (Kotest): 같은 키 재요청이면 같은 `txnId` / 발행 실패 시 503 후 재시도하면 같은 `txnId`로 발행 / 원장에 UPDATE 없이 기록만 쌓임 / 같은 키 동시 요청에서 판정 기록이 하나 / 페이로드 스냅샷. `PaymentLedgerTableTest` 왕복 테스트. DB 테스트는 embedded-postgres를 fake-pg 테스트에서 직접 띄운다 (shared testFixtures를 쓰지 않는다)
 - [ ] 로컬 compose에서 curl로 확인 + 봇 종단 실행 (로컬 볼륨은 2026-10-20에 `down -v`로 초기화했고 `payment_ledger`가 적용돼 있다)
-- [ ] 홈서버에서 확인 (DoD): `create-topics.sh` 실행 + `fds_fakepg`에 `V1__payment_ledger.sql` 적용 필요
+- [ ] 홈서버에서 확인 (DoD): 2026-10-22 `create-topics.sh` 실행 완료, `fds_fakepg`에 `V1__payment_ledger.sql` 적용 완료 (`SET ROLE fds_app`으로 적용해 소유자 `fds_app`)
 - [ ] 장애 주입 API(`/api/fakepg/faults`, SIM001 §6.2·§6.3), traffic-bot(SIM001 §2~§5). M1 범위지만 fake-pg와 함께 앞당길 수 있다. Pinpoint agent는 M1에서 붙인다
   - traffic-bot은 지금 `main()`에서 `Idempotency-Key`를 붙여 fake-pg에 한 번 요청하고 끝난다 (2026-10-20). 제어 API(SIM001 §5.1)를 만들려면 Ktor 서버로 바꿔야 한다
 - [ ] `simulation/sim-console` (SIM001 §5.4, ADR-0002 개정 2026-10-20): React + Vite + TypeScript, 봇 제어 API 클라이언트. **봇 제어 API가 먼저 있어야 한다.** 순서는 fake-pg 마무리 → 봇 제어 API → 콘솔. 스캐폴드할 때 `.gitignore`에 `node_modules`·`dist`를 넣는다

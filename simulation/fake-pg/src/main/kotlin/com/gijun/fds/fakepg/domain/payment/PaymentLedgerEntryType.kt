@@ -1,4 +1,4 @@
-package com.gijun.fds.fakepg.payment.domain
+package com.gijun.fds.fakepg.domain.payment
 
 /** 원장 기록 종류 (SIM001 §6.1). DB 에는 이름 그대로 `VARCHAR`로 저장한다. */
 enum class PaymentLedgerEntryType {

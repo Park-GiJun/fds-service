@@ -1,4 +1,4 @@
-package com.gijun.fds.fakepg.payment.web.v1
+package com.gijun.fds.fakepg.web.payment.v1
 
 /** 결제 요청 본문 (SIM001 §6.1). 금액은 원 단위 정수다. */
 data class PaymentRequest(

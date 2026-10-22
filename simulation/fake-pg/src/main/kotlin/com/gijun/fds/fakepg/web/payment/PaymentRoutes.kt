@@ -1,8 +1,8 @@
-package com.gijun.fds.fakepg.payment.web
+package com.gijun.fds.fakepg.web.payment
 
 import com.gijun.fds.fakepg.exception.InvalidPaymentRequestException
-import com.gijun.fds.fakepg.payment.web.v1.PaymentRequest
-import com.gijun.fds.fakepg.payment.web.v1.PaymentResponse
+import com.gijun.fds.fakepg.web.payment.v1.PaymentRequest
+import com.gijun.fds.fakepg.web.payment.v1.PaymentResponse
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond

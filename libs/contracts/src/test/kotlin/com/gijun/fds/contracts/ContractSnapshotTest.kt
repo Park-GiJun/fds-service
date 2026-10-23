@@ -118,7 +118,6 @@ class ContractSnapshotTest :
                                 PersonaSpecV1("SUBSCRIBER", 15, 9_900, 0.0, 0.2, listOf(9_900, 14_900)),
                             ),
                         scenarioQuantities = mapOf(Scenario.SPIKE_10X to 300, Scenario.DRIFT to 100),
-                        faultsEnabled = false,
                         startedAt = Instant.parse("2026-10-16T05:00:00Z"),
                     ),
             )

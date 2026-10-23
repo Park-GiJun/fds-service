@@ -16,7 +16,6 @@
       { "persona": "SUBSCRIBER", "ratioPercent": 15, "medianKrw": 9900, "sigma": 0.0, "dailyRate": 0.2, "fixedAmountsKrw": [9900, 14900] }
     ],
     "scenarioQuantities": { "SPIKE_10X": 300, "DRIFT": 100 },
-    "faultsEnabled": false,
     "startedAt": "2026-10-16T05:00:00Z"
   }
 }

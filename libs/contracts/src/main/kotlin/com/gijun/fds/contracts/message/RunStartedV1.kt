@@ -12,7 +12,6 @@ import java.time.Instant
  * @property t0 실행 시작 시각. 따라잡기는 `t0 − catchUpDays`에서 출발한다 (SIM001 §2.2)
  * @property personas 페르소나별 최종 파라미터와 비율
  * @property scenarioQuantities 시나리오별 주입 수량. 단위는 시나리오마다 다르다 (`SPIKE_10X`는 건, `DRIFT`·`COLD_LARGE`는 명, SIM001 §4.1)
- * @property faultsEnabled 실행 시작 시점에 fake-pg 장애 주입이 하나라도 켜져 있었는가 (SIM001 §6.3)
  */
 data class RunStartedV1(
     val runId: String,
@@ -23,7 +22,6 @@ data class RunStartedV1(
     val userCount: Int,
     val personas: List<PersonaSpecV1>,
     val scenarioQuantities: Map<Scenario, Int>,
-    val faultsEnabled: Boolean,
     val startedAt: Instant,
 )
 

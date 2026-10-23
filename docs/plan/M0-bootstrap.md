@@ -239,7 +239,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 ## M0에서 하지 않는 것
 
 - 도메인 모델, 룰, 테이블 (M1~M2)
-- traffic-bot의 실제 기능, fake-pg 장애 주입 (M1). fake-pg의 결제 승인·이벤트 발행은 §10에서 M0으로 앞당겼다
+- traffic-bot의 실제 기능 (M1). fake-pg의 결제 승인·이벤트 발행은 §10에서 M0으로 앞당겼다
 - 운영자 인증, 알림 adapter
 
 ## 10. fake-pg (M1에서 앞당김)
@@ -258,10 +258,11 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
   - [x] (2026-10-20) `Idempotency-Key`가 없거나 정식 36자 UUID가 아니면 400 `INVALID_PAYMENT_REQUEST`. 예외는 `exception/FakePgException.kt`(sealed, 상태·코드를 들고 있다)이고 `StatusPages`가 응답으로 바꾼다
   - [x] (2026-10-20) `CallLogging`으로 `Idempotency-Key`를 MDC `idempotencyKey`에 넣고 logback 패턴 `[%X{idempotencyKey}]`로 모든 로그에 찍는다 (naming §9)
   - [ ] 같은 키 → 같은 결과, `txnId` 발급, 원장 기록, 발행 ack 후 200
+  - [ ] (2026-10-23) 거절 규칙 없이 항상 승인. 상시 0.1%는 원장 조회 전에 기록 없이 503 `PG_UNAVAILABLE` (`fake-pg.failure-rate`, 난수 주입, SIM001 §6.2)
 - [ ] 테스트 (Kotest): 같은 키 재요청이면 같은 `txnId` / 발행 실패 시 503 후 재시도하면 같은 `txnId`로 발행 / 원장에 UPDATE 없이 기록만 쌓임 / 같은 키 동시 요청에서 판정 기록이 하나 / 페이로드 스냅샷. `PaymentLedgerTableTest` 왕복 테스트. DB 테스트는 embedded-postgres를 fake-pg 테스트에서 직접 띄운다 (shared testFixtures를 쓰지 않는다)
 - [ ] 로컬 compose에서 curl로 확인 + 봇 종단 실행 (로컬 볼륨은 2026-10-20에 `down -v`로 초기화했고 `payment_ledger`가 적용돼 있다)
 - [ ] 홈서버에서 확인 (DoD): 2026-10-22 `create-topics.sh` 실행 완료, `fds_fakepg`에 `V1__payment_ledger.sql` 적용 완료 (`SET ROLE fds_app`으로 적용해 소유자 `fds_app`)
-- [ ] 장애 주입 API(`/api/fakepg/faults`, SIM001 §6.2·§6.3), traffic-bot(SIM001 §2~§5). M1 범위지만 fake-pg와 함께 앞당길 수 있다. Pinpoint agent는 M1에서 붙인다
+- [ ] traffic-bot(SIM001 §2~§5). M1 범위지만 fake-pg와 함께 앞당길 수 있다. (2026-10-23) fake-pg 장애 주입 API는 설계에서 지웠다 (SIM001 §6.2) Pinpoint agent는 M1에서 붙인다
   - traffic-bot은 지금 `main()`에서 `Idempotency-Key`를 붙여 fake-pg에 한 번 요청하고 끝난다 (2026-10-20). 제어 API(SIM001 §5.1)를 만들려면 Ktor 서버로 바꿔야 한다
 - [ ] `simulation/sim-console` (SIM001 §5.4, ADR-0002 개정 2026-10-20): React + Vite + TypeScript, 봇 제어 API 클라이언트. **봇 제어 API가 먼저 있어야 한다.** 순서는 fake-pg 마무리 → 봇 제어 API → 콘솔. 스캐폴드할 때 `.gitignore`에 `node_modules`·`dist`를 넣는다
 

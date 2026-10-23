@@ -208,7 +208,7 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 - 콜드스타트는 **가상 시계 따라잡기**로 푼다: `T0 − 90일`에서 출발해 현재를 따라잡고(`CATCH_UP`) 실시간(`REALTIME`)으로 바뀐다. 가상 시계는 벽시계를 앞지르지 않는다 (`docs/design/SIM001-traffic-simulation.md`).
 - Kafka 레코드 timestamp는 **발행 시각 그대로** 둔다. `approvedAt`을 넣으면 보존 7일 때문에 과거 거래가 바로 삭제 대상이 된다.
 - FDS 코드에 시뮬레이션 전용 분기를 넣지 않는다. 따라잡기 구간의 지연 도착 metric은 정상이다.
-- `fake-pg`는 승인 후 `payment.transaction.authorized.v1`을 발행한다(key = `userId`, idempotent producer). **발행 ack를 받은 뒤에 200을 돌려주고**, `Idempotency-Key`로 재시도를 같은 `txnId`로 묶는다. 지연·실패 주입은 런타임 토글이고 기본은 꺼짐이며, 품질 실행에서는 쓰지 않는다 (SIM001 §6).
+- `fake-pg`는 승인 후 `payment.transaction.authorized.v1`을 발행한다(key = `userId`, idempotent producer). **발행 ack를 받은 뒤에 200을 돌려주고**, `Idempotency-Key`로 재시도를 같은 `txnId`로 묶는다. **fake-pg에는 장애 주입 토글을 두지 않는다.** 계약에 맞는 요청은 항상 승인하고, 상시 0.1%만 기록 없이 503(서버 장애)을 돌려준다. 이상 상황은 봇이 시나리오로 만들고, 중복·순서 뒤바뀜 같은 소비자 견고성은 FDS 통합 테스트에서 레코드를 직접 넣어 확인한다 (SIM001 §6.2).
 - 봇은 승인 응답을 받은 뒤 정답을 발행하고, 실행을 시작할 때 실행 명세를 `sim.run.started.v1`에 남긴다. 이상 시나리오는 seed로 만든 계획대로 주입한다 (SIM001 §4·§5).
 
 ## 인프라 (홈서버 공유, ADR-0008)

@@ -419,6 +419,7 @@ Redis(4)를 DB(5)보다 먼저 한다. 반대면 5 직후 장애 시 재처리�
 | Domain | `evaluate()` 경계값, 엣지 케이스, 불변식(금액이 커지면 심각도가 떨어지지 않음) | Kotest + property-based |
 | Application | UseCase 처리 순서 (④가 ⑤보다 먼저인지) — port fake로 검증 | MockK / in-memory fake |
 | Adapter | Exposed 표 왕복(`<Agg>TableTest`) / Redisson 원자 배치(중간 실패 시 미반영), Kafka 직렬화 | embedded-postgres / Testcontainers |
+| Integration | §5.5 소비자 견고성: 같은 envelope 중복 수신 → 알림 1건, 사용자 내 `approvedAt` 역순 레코드 → 같은 판정. 레코드를 토픽에 직접 넣는다 (fake-pg 장애 주입 대체, SIM001 §6.2) | Testcontainers (Kafka · Redis) + embedded-postgres |
 | Contract | 이벤트 JSON 스키마 하위 호환성 | `libs/contracts` 스냅샷 테스트 |
 | Architecture | domain → Spring 의존 금지, adapter 방향 | Konsist |
 | E2E | 봇 시나리오 → 알림 | 홈서버 스테이징 + §9 리포트 |

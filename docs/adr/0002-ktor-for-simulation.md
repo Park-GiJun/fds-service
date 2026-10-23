@@ -1,6 +1,6 @@
 # ADR-0002. Ktor는 시뮬레이션 영역에만 사용
 
-- 상태: Accepted · 2026-10-16 · 개정 2026-10-20 (시뮬레이션 콘솔)
+- 상태: Accepted · 2026-10-16 · 개정 2026-10-20 (시뮬레이션 콘솔) · 2026-10-23 (fake-pg 장애 주입 제거)
 
 ## 맥락
 스택에 Spring Boot와 Ktor가 둘 다 들어 있다. 같은 역할의 서비스를 두 프레임워크로 나눠 만들면 설정, 디스커버리, 관측성이 전부 두 벌이 된다.
@@ -8,7 +8,7 @@
 
 ## 결정
 - `traffic-bot`: Ktor server(제어 API) + Ktor client + 코루틴 기반 스케줄러. 수천 명의 가상 사용자를 코루틴으로 돌린다.
-- `fake-pg`: Ktor server. 승인 처리 후 Kafka에 `payment.transaction.authorized.v1`을 발행한다. 지연·실패 주입 옵션을 둔다.
+- `fake-pg`: Ktor server. 승인 처리 후 Kafka에 `payment.transaction.authorized.v1`을 발행한다. ~~지연·실패 주입 옵션을 둔다.~~ (2026-10-23 제거: 장애 주입을 두지 않는다, SIM001 §6.2)
 - 두 서비스는 **FDS 바깥 시스템**으로 보고 Eureka/Config Server에 붙이지 않는다. 설정은 HOCON/env로 한다.
 
 ## 대안

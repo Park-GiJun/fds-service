@@ -265,7 +265,8 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
   - [x] 같은 키 → 같은 결과, `txnId` 발급, 원장 기록, 발행 ack 후 200
     - (2026-10-25 결정, SIM001 §6.1 구현 규칙) 단계별 짧은 트랜잭션(발행은 트랜잭션 밖), 중복 재조회 최대 3회, 같은 키·다른 본문 422 `IDEMPOTENCY_KEY_MISMATCH`, 발행 실패도 503 `PG_UNAVAILABLE`, `approvedAt` 마이크로초 절단, ULID 직접 구현
     - (2026-10-25) 구현: `domain/payment`(`PaymentModel` · `PaymentLedgerState.of` · `TxnIdGenerator`) + `service/payment/PaymentService.authorize` + Routes 는 DTO ↔ 모델 변환만(값 객체 검증 실패는 400). 응답 `status` · `txnId` · `approvedAt`. 예외 `IdempotencyKeyMismatchException`(422) · `PaymentDeclinedException`(402) · `PgUnavailableException`(503). 0.1% 서버 장애 판정은 아직 없다 (다음 항목)
-  - [ ] (2026-10-23) 거절 규칙 없이 항상 승인. 상시 0.1%는 원장 조회 전에 기록 없이 503 `PG_UNAVAILABLE` (`fake-pg.failure-rate`, 난수 주입, SIM001 §6.2)
+  - [x] (2026-10-23) 거절 규칙 없이 항상 승인. 상시 0.1%는 원장 조회 전에 기록 없이 503 `PG_UNAVAILABLE` (`fake-pg.failure-rate`, 난수 주입, SIM001 §6.2)
+    - (2026-10-25) `domain/payment/ServerFailurePolicy(rate, random).isFailing()`를 `PaymentService.authorize` 맨 앞(재시도 루프 밖, 원장 조회 전)에서 판정. HOCON `fake-pg.failure-rate = 0.001`, 운영 `Random.Default`. 테스트: 장애면 원장 0행·발행 0건, 장애 뒤 같은 키 재시도는 처음 요청처럼 승인, seed 고정 10만 회 중 50~150회, 라우트 503 `PG_UNAVAILABLE`
 - [x] 테스트 (Kotest): 같은 키 재요청이면 같은 `txnId` / 발행 실패 시 503 후 재시도하면 같은 `txnId`로 발행 / 원장에 UPDATE 없이 기록만 쌓임 / 같은 키 동시 요청에서 판정 기록이 하나 / 페이로드 스냅샷. `PaymentLedgerTableTest` 왕복 테스트. DB 테스트는 embedded-postgres를 fake-pg 테스트에서 직접 띄운다 (shared testFixtures를 쓰지 않는다)
   - (2026-10-25) `PaymentServiceTest`(12, 진짜 DB + 발행 대역) · `PaymentRoutesTest`(14) · domain 단위 테스트 · e2e(응답 txnId = 발행 레코드 txnId). 페이로드 스냅샷은 `KafkaPaymentEventPublisherTest`
 - [ ] 로컬 compose에서 curl로 확인 + 봇 종단 실행 (로컬 볼륨은 2026-10-20에 `down -v`로 초기화했고 `payment_ledger`가 적용돼 있다)

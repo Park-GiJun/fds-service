@@ -7,9 +7,9 @@ import com.gijun.fds.fakepg.domain.payment.PaymentLedgerEntryModelFixtures.autho
 import com.gijun.fds.fakepg.domain.payment.PaymentLedgerEntryModelFixtures.declined
 import com.gijun.fds.fakepg.domain.payment.PaymentLedgerEntryModelFixtures.published
 import com.gijun.fds.fakepg.domain.payment.PaymentLedgerEntryType
+import com.gijun.fds.fakepg.infrastructure.persistence.ConstraintViolations
 import com.gijun.fds.fakepg.infrastructure.persistence.FakePgDatabase
 import com.gijun.fds.fakepg.support.FakePgTestDatabase
-import com.gijun.fds.fakepg.support.constraintNameOf
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
@@ -68,7 +68,7 @@ class PaymentLedgerTableTest :
 
             val failure = shouldThrow<Exception> { append(published.copy(txnId = TxnId("pg_other"))) }
 
-            constraintNameOf(failure) shouldBe PaymentLedgerTable.UQ_KEY_ENTRY
+            ConstraintViolations.nameOf(failure) shouldBe PaymentLedgerTable.UQ_KEY_ENTRY
         }
 
         test("같은 키에 AUTHORIZED 와 DECLINED 를 함께 두면 uq_payment_ledger_key_decision 이 막는다") {
@@ -76,7 +76,7 @@ class PaymentLedgerTableTest :
 
             val failure = shouldThrow<Exception> { append(declined) }
 
-            constraintNameOf(failure) shouldBe PaymentLedgerTable.UQ_KEY_DECISION
+            ConstraintViolations.nameOf(failure) shouldBe PaymentLedgerTable.UQ_KEY_DECISION
         }
 
         test("DECLINED 뒤에 AUTHORIZED 를 추가해도 uq_payment_ledger_key_decision 이 막는다") {
@@ -84,7 +84,7 @@ class PaymentLedgerTableTest :
 
             val failure = shouldThrow<Exception> { append(authorized) }
 
-            constraintNameOf(failure) shouldBe PaymentLedgerTable.UQ_KEY_DECISION
+            ConstraintViolations.nameOf(failure) shouldBe PaymentLedgerTable.UQ_KEY_DECISION
         }
 
         test("다른 키라도 같은 txnId 에 같은 기록을 두 번 추가하면 uq_payment_ledger_txn_entry 가 막는다") {
@@ -92,7 +92,7 @@ class PaymentLedgerTableTest :
 
             val failure = shouldThrow<Exception> { append(authorized.copy(idempotencyKey = UUID.randomUUID())) }
 
-            constraintNameOf(failure) shouldBe PaymentLedgerTable.UQ_TXN_ENTRY
+            ConstraintViolations.nameOf(failure) shouldBe PaymentLedgerTable.UQ_TXN_ENTRY
         }
 
         // 아래 두 CHECK 는 모델 불변식이 먼저 막으므로 모델을 거치지 않고 직접 넣어 DB 쪽 방어선을 확인한다.
@@ -108,7 +108,7 @@ class PaymentLedgerTableTest :
                     }
                 }
 
-            constraintNameOf(failure) shouldBe "chk_payment_ledger_amount_positive"
+            ConstraintViolations.nameOf(failure) shouldBe "chk_payment_ledger_amount_positive"
         }
 
         test("AUTHORIZED 에 txnId 가 없으면 chk_payment_ledger_txn_id 가 막는다") {
@@ -122,7 +122,7 @@ class PaymentLedgerTableTest :
                     }
                 }
 
-            constraintNameOf(failure) shouldBe "chk_payment_ledger_txn_id"
+            ConstraintViolations.nameOf(failure) shouldBe "chk_payment_ledger_txn_id"
         }
 
         test("제약 위반이 난 트랜잭션은 앞서 넣은 기록까지 함께 롤백된다") {

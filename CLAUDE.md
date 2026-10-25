@@ -196,6 +196,7 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 - application에서 Spring 어노테이션은 **핸들러의 `@Service` 하나만** 허용한다 (lab과 동일). `@Transactional`, `@Value` 등은 두지 않는다.
 - 도메인 모델은 **`<Name>Model`** 접미사를 붙인다 (`SpendingProfileModel`). 계약 페이로드는 `<Event>V<N>`.
 - 포매팅은 ktlint(`ktlint_official`)가 정한다. `./gradlew spotlessApply`. 세부 규칙은 `docs/conventions/code-convention.md`.
+- **소스(`*.kt`, `*.kts`)에 주석을 쓰지 않는다.** KDoc·`TODO` 포함. 근거는 `docs/`에 적는다 (code-convention §10).
 
 ## Ktor 시뮬레이션 규칙 (`simulation/*`)
 

@@ -1,6 +1,7 @@
 package com.gijun.fds.fakepg
 
 import com.gijun.fds.contracts.ContractJson
+import com.gijun.fds.fakepg.domain.payment.ServerFailurePolicy
 import com.gijun.fds.fakepg.domain.payment.TxnIdGenerator
 import com.gijun.fds.fakepg.exception.ErrorResponse
 import com.gijun.fds.fakepg.exception.FakePgException
@@ -69,6 +70,7 @@ fun Application.fakePg(connectProducer: () -> Producer<String, String>) {
             publisher = KafkaPaymentEventPublisher(producer),
             txnIds = TxnIdGenerator(clock, Random.Default),
             clock = clock,
+            serverFailure = ServerFailurePolicy(failureRate(), Random.Default),
         )
     routing {
         paymentRoutes(paymentService)
@@ -99,3 +101,9 @@ private fun Application.kafkaSettings(): FakePgKafka.Settings {
         maxBlockMs = kafka.property("max-block-ms").getString().toInt(),
     )
 }
+
+private fun Application.failureRate(): Double =
+    environment.config
+        .property("fake-pg.failure-rate")
+        .getString()
+        .toDouble()

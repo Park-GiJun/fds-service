@@ -4,6 +4,7 @@ import com.gijun.fds.fakepg.domain.payment.PaymentLedgerEntryModel
 import com.gijun.fds.fakepg.domain.payment.PaymentLedgerEntryType
 import com.gijun.fds.fakepg.domain.payment.PaymentLedgerState
 import com.gijun.fds.fakepg.domain.payment.PaymentModel
+import com.gijun.fds.fakepg.domain.payment.ServerFailurePolicy
 import com.gijun.fds.fakepg.domain.payment.TxnIdGenerator
 import com.gijun.fds.fakepg.exception.IdempotencyKeyMismatchException
 import com.gijun.fds.fakepg.exception.InvalidPaymentRequestException
@@ -28,11 +29,15 @@ class PaymentService(
     private val publisher: PaymentEventPublisher,
     private val txnIds: TxnIdGenerator,
     private val clock: Clock,
+    private val serverFailure: ServerFailurePolicy,
 ) {
     suspend fun authorize(
         idempotencyKey: UUID,
         payment: PaymentModel,
     ): PaymentLedgerEntryModel {
+        if (serverFailure.isFailing()) {
+            throw PgUnavailableException("PG 서버 일시 장애")
+        }
         repeat(MAX_ATTEMPTS) { attempt ->
             try {
                 return authorizeOnce(idempotencyKey, payment)

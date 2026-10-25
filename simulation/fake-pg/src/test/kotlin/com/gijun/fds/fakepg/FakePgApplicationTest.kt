@@ -35,6 +35,7 @@ class FakePgApplicationTest :
                         "fake-pg.db.username" to settings.username,
                         "fake-pg.db.password" to settings.password,
                         "fake-pg.db.pool-size" to settings.poolSize.toString(),
+                        "fake-pg.failure-rate" to "0",
                     )
             }
             application { fakePg(connectProducer) }

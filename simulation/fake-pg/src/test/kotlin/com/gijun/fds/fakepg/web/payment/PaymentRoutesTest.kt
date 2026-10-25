@@ -1,6 +1,7 @@
 package com.gijun.fds.fakepg.web.payment
 
 import com.gijun.fds.contracts.ContractJson
+import com.gijun.fds.fakepg.domain.payment.ServerFailurePolicy
 import com.gijun.fds.fakepg.domain.payment.TxnIdGenerator
 import com.gijun.fds.fakepg.exception.ErrorResponse
 import com.gijun.fds.fakepg.exception.FakePgException
@@ -44,9 +45,17 @@ class PaymentRoutesTest :
         }
         afterEach { db.close() }
 
-        fun ApplicationTestBuilder.routes() {
+        fun ApplicationTestBuilder.routes(failureRate: Double = 0.0) {
             val clock = Clock.systemUTC()
-            val service = PaymentService(db, PaymentLedgerRepository(), publisher, TxnIdGenerator(clock, Random(1)), clock)
+            val service =
+                PaymentService(
+                    db,
+                    PaymentLedgerRepository(),
+                    publisher,
+                    TxnIdGenerator(clock, Random(1)),
+                    clock,
+                    ServerFailurePolicy(failureRate, Random(1)),
+                )
             application {
                 install(StatusPages) {
                     exception<FakePgException> { call, cause ->
@@ -192,6 +201,18 @@ class PaymentRoutesTest :
 
                 response.status shouldBe HttpStatusCode.ServiceUnavailable
                 response.json()["code"].asString() shouldBe "PG_UNAVAILABLE"
+            }
+        }
+
+        test("서버 장애에 걸리면 503 PG_UNAVAILABLE 이고 발행하지 않는다") {
+            testApplication {
+                routes(failureRate = 1.0)
+
+                val response = pay()
+
+                response.status shouldBe HttpStatusCode.ServiceUnavailable
+                response.json()["code"].asString() shouldBe "PG_UNAVAILABLE"
+                publisher.published.size shouldBe 0
             }
         }
     })

@@ -5,6 +5,7 @@ import com.gijun.fds.contracts.vo.UserId
 import com.gijun.fds.fakepg.domain.payment.PaymentLedgerEntryModelFixtures.declined
 import com.gijun.fds.fakepg.domain.payment.PaymentLedgerEntryType
 import com.gijun.fds.fakepg.domain.payment.PaymentModelFixtures.payment
+import com.gijun.fds.fakepg.domain.payment.ServerFailurePolicy
 import com.gijun.fds.fakepg.domain.payment.TxnIdGenerator
 import com.gijun.fds.fakepg.exception.IdempotencyKeyMismatchException
 import com.gijun.fds.fakepg.exception.InvalidPaymentRequestException
@@ -37,19 +38,49 @@ class PaymentServiceTest :
         val clock = Clock.fixed(now, ZoneOffset.UTC)
         val key = UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e")
         val ledger = PaymentLedgerRepository()
+        val noFailure = ServerFailurePolicy(0.0, Random(1))
+        val alwaysFailing = ServerFailurePolicy(1.0, Random(1))
 
         lateinit var db: FakePgDatabase
         lateinit var publisher: RecordingPaymentEventPublisher
         lateinit var service: PaymentService
 
+        fun serviceWith(
+            serverFailure: ServerFailurePolicy = noFailure,
+            at: Clock = clock,
+        ) = PaymentService(db, ledger, publisher, TxnIdGenerator(at, Random(1)), at, serverFailure)
+
         beforeEach {
             db = FakePgTestDatabase.connect()
             publisher = RecordingPaymentEventPublisher()
-            service = PaymentService(db, ledger, publisher, TxnIdGenerator(clock, Random(1)), clock)
+            service = serviceWith()
         }
         afterEach { db.close() }
 
         suspend fun entryTypes() = db.read { ledger.findEntries(key) }.map { it.entryType }
+
+        test("서버 장애에 걸리면 503 이고 원장도 발행도 건드리지 않는다") {
+            shouldThrow<PgUnavailableException> { serviceWith(serverFailure = alwaysFailing).authorize(key, payment) }
+
+            db.read { PaymentLedgerTable.selectAll().count() } shouldBe 0L
+            publisher.published.shouldBeEmpty()
+        }
+
+        test("서버 장애 뒤 같은 키로 재시도하면 처음 온 요청처럼 승인한다") {
+            shouldThrow<PgUnavailableException> { serviceWith(serverFailure = alwaysFailing).authorize(key, payment) }
+
+            val result = service.authorize(key, payment)
+
+            result.entryType shouldBe PaymentLedgerEntryType.PUBLISHED
+            entryTypes() shouldBe listOf(PaymentLedgerEntryType.AUTHORIZED, PaymentLedgerEntryType.PUBLISHED)
+            publisher.published shouldHaveSize 1
+        }
+
+        test("서버 장애 판정은 원장 조회와 승인 시각 검사보다 먼저다: 미래 simulatedApprovedAt 이라도 장애면 503") {
+            shouldThrow<PgUnavailableException> {
+                serviceWith(serverFailure = alwaysFailing).authorize(key, payment.copy(simulatedApprovedAt = now.plusSeconds(1)))
+            }
+        }
 
         test("처음 온 요청은 AUTHORIZED → 발행 → PUBLISHED 를 남기고 PUBLISHED 기록을 돌려준다") {
             val result = service.authorize(key, payment)
@@ -89,7 +120,7 @@ class PaymentServiceTest :
             val authorized = db.read { ledger.findEntries(key) }.single()
 
             val later = Clock.offset(clock, Duration.ofMinutes(5))
-            val retried = PaymentService(db, ledger, publisher, TxnIdGenerator(later, Random(2)), later).authorize(key, payment)
+            val retried = serviceWith(at = later).authorize(key, payment)
 
             retried.txnId shouldBe authorized.txnId
             retried.approvedAt shouldBe authorized.approvedAt

@@ -15,7 +15,7 @@
 - [ ] Pinpoint UI에서 `gateway → hello-service` HTTP trace와 `producer → consumer` Kafka trace가 보인다 (또는 ADR-0001을 개정했다).
 - [ ] §6 스파이크 S1~S7의 결과가 이 문서 §8에 기록되어 있고, 영향받는 ADR이 갱신되어 있다.
 - [ ] 스파이크용 코드(`hello-service` 등)는 삭제했거나 `spike/`로 격리해서 M1 코드와 섞이지 않는다.
-- [ ] **fake-pg (§10)**: curl 결제 요청 → `payment.transaction.authorized.v1`에 이벤트가 쌓이고, 같은 `Idempotency-Key`로 다시 보내면 같은 `txnId`가 돌아온다. 이벤트 JSON이 contracts 스냅샷과 같다.
+- [x] **fake-pg (§10)**: curl 결제 요청 → `payment.transaction.authorized.v1`에 이벤트가 쌓이고, 같은 `Idempotency-Key`로 다시 보내면 같은 `txnId`가 돌아온다. 이벤트 JSON이 contracts 스냅샷과 같다.
 
 ## 진행 순서
 
@@ -270,7 +270,8 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [x] 테스트 (Kotest): 같은 키 재요청이면 같은 `txnId` / 발행 실패 시 503 후 재시도하면 같은 `txnId`로 발행 / 원장에 UPDATE 없이 기록만 쌓임 / 같은 키 동시 요청에서 판정 기록이 하나 / 페이로드 스냅샷. `PaymentLedgerTableTest` 왕복 테스트. DB 테스트는 embedded-postgres를 fake-pg 테스트에서 직접 띄운다 (shared testFixtures를 쓰지 않는다)
   - (2026-10-25) `PaymentServiceTest`(12, 진짜 DB + 발행 대역) · `PaymentRoutesTest`(14) · domain 단위 테스트 · e2e(응답 txnId = 발행 레코드 txnId). 페이로드 스냅샷은 `KafkaPaymentEventPublisherTest`
 - [ ] 로컬 compose에서 curl로 확인 + 봇 종단 실행 (로컬 볼륨은 2026-10-20에 `down -v`로 초기화했고 `payment_ledger`가 적용돼 있다)
-- [ ] 홈서버에서 확인 (DoD): 2026-10-22 `create-topics.sh` 실행 완료, `fds_fakepg`에 `V1__payment_ledger.sql` 적용 완료 (`SET ROLE fds_app`으로 적용해 소유자 `fds_app`)
+- [x] 홈서버에서 확인 (DoD): 2026-10-22 `create-topics.sh` 실행 완료, `fds_fakepg`에 `V1__payment_ledger.sql` 적용 완료 (`SET ROLE fds_app`으로 적용해 소유자 `fds_app`)
+  - (2026-10-25) 로컬에서 홈서버 DB·브로커에 붙인 fake-pg 로 curl: 첫 요청 200(`pg_<ULID>` 발급), 같은 키 재요청은 같은 `txnId`·`approvedAt`으로 200(재발행 없음), 같은 키·다른 금액 422, 키 없음 400. 토픽에는 key = `userId`, CreateTime(발행 시각) 레코드 **1건**, envelope 필드 구성은 contracts 스냅샷과 같고 `occurredAt = approvedAt`. 원장은 `AUTHORIZED`·`PUBLISHED` 두 줄. 테스트 사용자 `u_smoke_000001`(시뮬레이션 사용자와 겹치지 않는 이름)로 남겼다
 - [ ] traffic-bot(SIM001 §2~§5). M1 범위지만 fake-pg와 함께 앞당길 수 있다. (2026-10-23) fake-pg 장애 주입 API는 설계에서 지웠다 (SIM001 §6.2) Pinpoint agent는 M1에서 붙인다
   - traffic-bot은 지금 `main()`에서 `Idempotency-Key`를 붙여 fake-pg에 한 번 요청하고 끝난다 (2026-10-20). 제어 API(SIM001 §5.1)를 만들려면 Ktor 서버로 바꿔야 한다
 - [ ] `simulation/sim-console` (SIM001 §5.4, ADR-0002 개정 2026-10-20): React + Vite + TypeScript, 봇 제어 API 클라이언트. **봇 제어 API가 먼저 있어야 한다.** 순서는 fake-pg 마무리 → 봇 제어 API → 콘솔. 스캐폴드할 때 `.gitignore`에 `node_modules`·`dist`를 넣는다

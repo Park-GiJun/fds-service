@@ -3,6 +3,7 @@ package com.gijun.fds.fakepg
 import com.gijun.fds.contracts.ContractJson
 import com.gijun.fds.fakepg.exception.ErrorResponse
 import com.gijun.fds.fakepg.exception.FakePgException
+import com.gijun.fds.fakepg.infrastructure.kafka.FakePgKafka
 import com.gijun.fds.fakepg.infrastructure.persistence.FakePgDatabase
 import com.gijun.fds.fakepg.web.payment.paymentRoutes
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -17,8 +18,13 @@ import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.response.respond
 import io.ktor.server.routing.routing
+import java.time.Duration
+import org.apache.kafka.clients.producer.Producer
 
 private val log = KotlinLogging.logger {}
+
+// 종료할 때 남은 레코드를 보내고 닫기까지 기다리는 상한
+private val PRODUCER_CLOSE_TIMEOUT: Duration = Duration.ofSeconds(5)
 
 fun main(args: Array<String>) {
     EngineMain.main(args)
@@ -26,8 +32,24 @@ fun main(args: Array<String>) {
 
 /** application.conf 가 부르는 진입 모듈. */
 fun Application.module() {
+    fakePg(connectProducer = { FakePgKafka.connect(kafkaSettings()) })
+}
+
+/**
+ * 기동 모듈 본체. 테스트는 브로커 없이 [connectProducer]로 `MockProducer`를 넘긴다.
+ * DB → Kafka 순으로 연결하고, 하나라도 실패하면 기동이 멈춘다.
+ */
+fun Application.fakePg(connectProducer: () -> Producer<String, String>) {
     val database = FakePgDatabase.connect(dbSettings())
-    monitor.subscribe(ApplicationStopped) { database.close() }
+    val producer =
+        runCatching(connectProducer)
+            .onFailure { database.close() }
+            .getOrThrow()
+    // 요청 처리가 끝난 뒤 불린다. 발행 ack 를 기다리는 요청이 producer 보다 먼저 끝난다.
+    monitor.subscribe(ApplicationStopped) {
+        producer.close(PRODUCER_CLOSE_TIMEOUT)
+        database.close()
+    }
 
     install(CallLogging) {
         mdc("idempotencyKey") { call -> call.request.headers["Idempotency-Key"] }
@@ -54,5 +76,18 @@ private fun Application.dbSettings(): FakePgDatabase.Settings {
         username = db.property("username").getString(),
         password = db.property("password").getString(),
         poolSize = db.property("pool-size").getString().toInt(),
+    )
+}
+
+private fun Application.kafkaSettings(): FakePgKafka.Settings {
+    val kafka = environment.config.config("fake-pg.kafka")
+    return FakePgKafka.Settings(
+        bootstrapServers = kafka.property("bootstrap-servers").getString(),
+        acks = kafka.property("acks").getString(),
+        enableIdempotence = kafka.property("enable-idempotence").getString().toBooleanStrict(),
+        lingerMs = kafka.property("linger-ms").getString().toInt(),
+        requestTimeoutMs = kafka.property("request-timeout-ms").getString().toInt(),
+        deliveryTimeoutMs = kafka.property("delivery-timeout-ms").getString().toInt(),
+        maxBlockMs = kafka.property("max-block-ms").getString().toInt(),
     )
 }

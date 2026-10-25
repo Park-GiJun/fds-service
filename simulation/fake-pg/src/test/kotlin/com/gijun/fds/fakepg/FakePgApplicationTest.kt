@@ -18,13 +18,19 @@ import io.ktor.server.config.MapApplicationConfig
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import java.net.ServerSocket
+import org.apache.kafka.clients.producer.MockProducer
+import org.apache.kafka.clients.producer.Producer
+import org.apache.kafka.common.serialization.StringSerializer
 
-// e2e: 진짜 기동 모듈 module() 을 진짜 PostgreSQL 에 붙여 띄우고 HTTP 로 부른다.
-// Kafka 발행·원장 기록은 아직 구현 전이라 여기서 보지 않는다 (M0 §10).
+// e2e: 진짜 기동 모듈 fakePg() 를 진짜 PostgreSQL 에 붙여 띄우고 HTTP 로 부른다. Kafka 는 MockProducer 로 바꿔 끼운다.
+// 결제 흐름(원장 기록·발행)은 아직 구현 전이라 여기서 보지 않는다 (M0 §10).
 class FakePgApplicationTest :
     FunSpec({
         // application.conf 대신 쓴다. 환경변수(FAKEPG_DB 등) 없이 테스트 DB 를 넘긴다.
-        fun ApplicationTestBuilder.fakePg(settings: FakePgDatabase.Settings) {
+        fun ApplicationTestBuilder.fakePg(
+            settings: FakePgDatabase.Settings,
+            connectProducer: () -> Producer<String, String> = { MockProducer(true, null, StringSerializer(), StringSerializer()) },
+        ) {
             environment {
                 config =
                     MapApplicationConfig(
@@ -34,7 +40,7 @@ class FakePgApplicationTest :
                         "fake-pg.db.pool-size" to settings.poolSize.toString(),
                     )
             }
-            application { module() }
+            application { fakePg(connectProducer) }
         }
 
         test("DB 에 붙어 기동하고 결제 요청에 200 APPROVED 를 돌려준다") {
@@ -78,6 +84,15 @@ class FakePgApplicationTest :
             shouldThrowAny {
                 testApplication {
                     fakePg(unreachable)
+                    startApplication()
+                }
+            }
+        }
+
+        test("Kafka 에 연결할 수 없으면 기동이 실패한다") {
+            shouldThrowAny {
+                testApplication {
+                    fakePg(FakePgTestDatabase.newSettings()) { error("브로커 없음") }
                     startApplication()
                 }
             }

@@ -5,7 +5,6 @@ import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.provider.Provider
 import org.gradle.kotlin.dsl.getByType
 
-// precompiled script plugin 안에서는 타입 안전한 `libs` 접근자를 쓸 수 없어서 이름으로 찾는다.
 internal val Project.fdsCatalog: VersionCatalog
     get() = extensions.getByType<VersionCatalogsExtension>().named("libs")
 

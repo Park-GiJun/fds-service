@@ -22,12 +22,6 @@ import kotlin.coroutines.cancellation.CancellationException
 
 private val log = KotlinLogging.logger {}
 
-/**
- * 결제 승인 흐름 (SIM001 §6.1): 원장 조회 → 판정 → `AUTHORIZED` 기록 → 발행(ack 대기) → `PUBLISHED` 기록.
- *
- * 단계마다 짧은 트랜잭션을 쓰고 **발행은 트랜잭션 밖**에서 한다. ack 대기가 커넥션을 붙잡으면 동시 요청 몇 개로 풀이 바닥난다.
- * 같은 키의 동시 요청과 기록이 겹치면 처음부터 다시 읽는다 (최대 [MAX_ATTEMPTS]회).
- */
 class PaymentService(
     private val database: FakePgDatabase,
     private val ledger: PaymentLedgerRepository,
@@ -35,7 +29,6 @@ class PaymentService(
     private val txnIds: TxnIdGenerator,
     private val clock: Clock,
 ) {
-    /** 승인하고 발행까지 끝낸 `PUBLISHED` 기록을 돌려준다. 같은 키로 다시 오면 같은 기록을 돌려준다. */
     suspend fun authorize(
         idempotencyKey: UUID,
         payment: PaymentModel,
@@ -44,7 +37,6 @@ class PaymentService(
             try {
                 return authorizeOnce(idempotencyKey, payment)
             } catch (e: DuplicateLedgerEntryException) {
-                // 동시 요청이 먼저 기록했다. 다시 읽으면 그 기록을 이어받는다.
                 log.info { "원장 기록이 겹쳐 다시 읽는다 (${attempt + 1}/$MAX_ATTEMPTS): ${e.constraintName}" }
             }
         }
@@ -62,12 +54,8 @@ class PaymentService(
         val authorized =
             when (state) {
                 is PaymentLedgerState.Published -> return state.entry
-
                 is PaymentLedgerState.Declined -> throw PaymentDeclinedException("거절된 결제다: $idempotencyKey")
-
-                // 이전 시도가 발행 중 실패했다. 기록의 txnId · approvedAt 을 그대로 다시 쓴다.
                 is PaymentLedgerState.Authorized -> state.entry
-
                 PaymentLedgerState.New -> newAuthorization(idempotencyKey, payment).also { database.write { ledger.append(it) } }
             }
 
@@ -92,7 +80,6 @@ class PaymentService(
             approvedAt = approvedAtOf(payment),
         )
 
-    // 원장 TIMESTAMPTZ 가 마이크로초까지라 자른다. 자르지 않으면 첫 발행과 재발행의 approvedAt 이 달라진다.
     private fun approvedAtOf(payment: PaymentModel): Instant {
         val now = clock.instant()
         val simulated = payment.simulatedApprovedAt ?: return now.truncatedTo(ChronoUnit.MICROS)
@@ -116,13 +103,11 @@ class PaymentService(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // AUTHORIZED 만 남는다. 같은 키로 재시도하면 같은 txnId 로 다시 발행한다.
             throw PgUnavailableException("발행 ack 를 받지 못했다: txnId=${event.txnId}", e)
         }
     }
 
     private companion object {
-        // 겹칠 수 있는 곳은 AUTHORIZED 추가와 PUBLISHED 추가 두 번뿐이라 3회면 충분하다.
         const val MAX_ATTEMPTS = 3
     }
 }

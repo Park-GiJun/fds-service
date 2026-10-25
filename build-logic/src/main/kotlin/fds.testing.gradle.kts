@@ -1,4 +1,3 @@
-// 테스트 도구: Kotest(+ property) · MockK · Konsist (code-convention §9).
 plugins {
     id("fds.kotlin")
 }

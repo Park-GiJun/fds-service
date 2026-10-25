@@ -1,10 +1,5 @@
 package com.gijun.fds.contracts.vo
 
-/**
- * 금액. 원 단위 정수 + 통화 코드 (CLAUDE.md 도메인 값 규칙). 부동소수점을 쓰지 않는다.
- *
- * 음수는 만들 수 없다. "0 원 거래"를 계약 위반으로 볼지는 소비자가 정한다 (F001 §5.5: 금액 ≤ 0 → DLT).
- */
 data class Money(
     val amount: Long,
     val currency: String,

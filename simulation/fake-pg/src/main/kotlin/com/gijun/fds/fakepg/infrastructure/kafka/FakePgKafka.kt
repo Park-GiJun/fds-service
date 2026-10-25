@@ -11,17 +11,9 @@ import org.apache.kafka.clients.producer.ProducerConfig
 import org.apache.kafka.common.errors.UnknownTopicOrPartitionException
 import org.apache.kafka.common.serialization.StringSerializer
 
-/**
- * fake-pg 의 Kafka producer 생성. spring-kafka 없이 순수 kafka-clients 를 쓰고, 설정은 HOCON `fake-pg.kafka.*`에서 받는다 (ADR-0002).
- *
- * 브로커는 토픽 자동 생성이 켜져 있어서, 없는 토픽에 producer 가 메타데이터를 요청하면 파티션 1개짜리 토픽이 조용히 생긴다.
- * 그래서 producer 를 만들기 **전에** 토픽을 만들지 않는 Admin 으로 존재와 파티션 수를 확인한다 (CLAUDE.md 인프라).
- */
 object FakePgKafka {
-    /** fake-pg 가 발행하는 유일한 토픽. */
     const val TOPIC = FdsTopics.TRANSACTION_AUTHORIZED_V1
 
-    /** 접속·발행 설정. 값은 HOCON `fake-pg.kafka.*`이고, 브로커 주소는 환경변수에서만 온다. */
     data class Settings(
         val bootstrapServers: String,
         val acks: String,
@@ -33,10 +25,8 @@ object FakePgKafka {
     ) {
         init {
             require(bootstrapServers.isNotBlank()) { "fake-pg.kafka.bootstrap-servers 가 비어 있다" }
-            // 승인 응답(200)은 발행 ack 뒤에 나간다 (SIM001 §6.1). 리더만 받은 ack 로는 그 약속을 지킬 수 없다.
             require(acks == "all") { "fake-pg.kafka.acks 는 all 이어야 한다: $acks" }
             require(enableIdempotence) { "fake-pg.kafka.enable-idempotence 는 true 여야 한다" }
-            // kafka-clients 가 생성할 때 거부하는 조합을 설정을 읽는 시점에 막는다.
             require(deliveryTimeoutMs >= lingerMs + requestTimeoutMs) {
                 "fake-pg.kafka.delivery-timeout-ms($deliveryTimeoutMs) 는 linger-ms + request-timeout-ms 이상이어야 한다"
             }
@@ -44,12 +34,6 @@ object FakePgKafka {
         }
     }
 
-    /**
-     * 토픽을 확인하고 producer 를 만든 뒤 메타데이터를 미리 받는다. 브로커가 없거나 토픽이 맞지 않으면 여기서 실패해 기동이 멈춘다.
-     * 미리 받지 않으면 첫 `send()`가 요청 처리 중에 메타데이터를 기다리며 스레드를 막는다.
-     *
-     * 기동 스레드에서 불리므로 블로킹 호출을 허용한다.
-     */
     fun connect(settings: Settings): Producer<String, String> {
         verifyTopic(settings)
         val producer = KafkaProducer(producerConfig(settings), StringSerializer(), StringSerializer())
@@ -59,7 +43,6 @@ object FakePgKafka {
         return producer
     }
 
-    /** 실제 파티션 수가 [FdsTopics.PARTITIONS]와 같은지 본다. 다르면 사용자 순서가 깨지므로 기동을 멈춘다 (ADR-0008). */
     fun requirePartitions(
         topic: String,
         actual: Int,
@@ -105,6 +88,5 @@ object FakePgKafka {
             ProducerConfig.MAX_BLOCK_MS_CONFIG to settings.maxBlockMs,
         )
 
-    /** envelope 의 `producer`이자 Kafka client.id. */
     const val PRODUCER_NAME = "fake-pg"
 }

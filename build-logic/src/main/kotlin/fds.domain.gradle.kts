@@ -1,6 +1,3 @@
-// 도메인 모듈: 순수 Kotlin. Spring · Exposed · Kafka · Jackson 이 컴파일 클래스패스에 들어오면 빌드를 실패시킨다
-// (code-convention §3.1, CLAUDE.md 리뷰 체크리스트 5). import 를 막는 것이 목적이라 compileClasspath 만 본다.
-// contracts 가 런타임에 Jackson 을 끌고 오는 것은 허용한다 (contracts 는 Jackson 을 implementation 으로만 쓴다).
 plugins {
     id("fds.kotlin")
     id("fds.testing")
@@ -15,7 +12,6 @@ val forbiddenGroups =
         "com.fasterxml.jackson",
     )
 
-// configuration cache: 실행 시점에 project 를 참조하지 않도록 미리 꺼내 둔다.
 val modulePath = path
 
 configurations

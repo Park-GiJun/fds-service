@@ -11,7 +11,6 @@ import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.r2dbc.insert
 import org.jetbrains.exposed.v1.r2dbc.selectAll
 
-// S2 통과 기준 ③ "트랜잭션 블록 예외 시 1회만 실행된다"와 TransactionPort 동작을 진짜 PostgreSQL 로 확인한다.
 private object SampleTable : Table("sample") {
     val name = varchar("name", 32)
     val occurredAt = instant("occurred_at")

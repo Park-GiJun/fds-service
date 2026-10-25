@@ -21,18 +21,6 @@ import org.springframework.util.backoff.FixedBackOff
 
 private val log = KotlinLogging.logger {}
 
-/**
- * 모든 FDS 리스너가 공유하는 Kafka 규칙 (ADR-0009, CLAUDE.md Kafka 규칙).
- *
- * Boot 가 만드는 기본 리스너 팩토리에 아래 두 빈을 꽂는다 (팩토리를 새로 정의하지 않는다).
- * - [ContainerCustomizer]: **AckMode.MANUAL** 강제. 설정 파일 값과 상관없이 코드로 고정한다
- * - [CommonErrorHandler]: 레코드 오류는 지수 백오프 후 `{topic}.DLT`, [NonRetryableRecordException]은 바로 DLT,
- *   [InfrastructureUnavailableException]은 DLT 없이 끝없이 재시도
- *
- * Boot 의 `KafkaAutoConfiguration` **뒤에** 평가해야 `KafkaOperations` · `KafkaAdmin` 빈이 있어 `@ConditionalOnBean`이 성립한다
- * (앞에 두면 에러 핸들러·토픽 검증기가 조용히 빠진다 — M0 S3 에서 발견). 우리 빈은 Boot 기본 리스너 팩토리가 생성 시점에
- * ObjectProvider 로 찾아 쓰므로 뒤에 등록해도 적용된다.
- */
 @AutoConfiguration(after = [KafkaAutoConfiguration::class])
 @ConditionalOnClass(KafkaOperations::class)
 class FdsKafkaAutoConfiguration {
@@ -52,12 +40,11 @@ class FdsKafkaAutoConfiguration {
                     log.warn { "인프라 장애로 재시도 topic=${record.topic()} partition=${record.partition()} offset=${record.offset()}" }
                     INFRASTRUCTURE_BACK_OFF
                 } else {
-                    null // 기본(recordErrorBackOff) 사용
+                    null
                 }
             }
         }
 
-    /** 기동할 때 필수 토픽의 존재와 파티션 수를 검사한다. 서비스가 [RequiredTopics] 빈을 정의했을 때만 동작한다. */
     @Bean
     @ConditionalOnBean(KafkaAdmin::class)
     fun fdsKafkaTopicVerifier(

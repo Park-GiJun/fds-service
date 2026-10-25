@@ -1,4 +1,3 @@
-// discovery-server.  19300
 plugins {
     id("fds.spring-service")
 }

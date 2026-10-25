@@ -14,7 +14,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import org.jetbrains.exposed.v1.r2dbc.insert
 import org.jetbrains.exposed.v1.r2dbc.selectAll
 
-// 트랜잭션 헬퍼가 ADR-0006 규칙(재시도 1회, 기동 시 연결 확인)을 지키는지 진짜 PostgreSQL 로 확인한다.
 class FakePgDatabaseTest :
     FunSpec({
         suspend fun FakePgDatabase.ledgerCount(): Long = read { PaymentLedgerTable.selectAll().count() }

@@ -13,8 +13,6 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import java.time.Instant
 
-// 계약 JSON 을 파일로 고정한다 (ADR-0007). 필드를 지우거나 이름을 바꾸거나 표현을 바꾸면 여기서 실패한다.
-// 스냅샷은 F001 §7.1 · §7.4, SIM001 §5.3 을 손으로 옮긴 것이다. 고쳐야 한다면 먼저 그 변경이 v{N+1} 토픽감인지 따진다.
 class ContractSnapshotTest :
     FunSpec({
         val authorized =

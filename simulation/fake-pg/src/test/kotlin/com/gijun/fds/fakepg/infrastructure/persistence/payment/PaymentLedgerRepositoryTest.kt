@@ -16,7 +16,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 
-// 원장 Repository 가 기록을 순서대로 읽고, 동시 요청이 겹친 추가를 DuplicateLedgerEntryException 으로 알리는지 진짜 PostgreSQL 로 확인한다 (SIM001 §6.1).
 class PaymentLedgerRepositoryTest :
     FunSpec({
         val repository = PaymentLedgerRepository()

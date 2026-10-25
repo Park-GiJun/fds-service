@@ -33,8 +33,6 @@ import java.time.Clock
 import kotlin.random.Random
 import tools.jackson.databind.JsonNode
 
-// web 계층을 본다: 요청 검증, 서비스 결과를 HTTP 상태·본문으로 바꾸는 것. Kafka 는 발행 대역이다.
-// 흐름 자체(재시도 · 동시 요청)는 PaymentServiceTest, 기동 모듈 전체는 FakePgApplicationTest 가 본다.
 class PaymentRoutesTest :
     FunSpec({
         lateinit var db: FakePgDatabase
@@ -46,7 +44,6 @@ class PaymentRoutesTest :
         }
         afterEach { db.close() }
 
-        // FakePgApplication.fakePg() 의 HTTP 설정과 같게 둔다.
         fun ApplicationTestBuilder.routes() {
             val clock = Clock.systemUTC()
             val service = PaymentService(db, PaymentLedgerRepository(), publisher, TxnIdGenerator(clock, Random(1)), clock)
@@ -121,7 +118,6 @@ class PaymentRoutesTest :
         context("Idempotency-Key 가 정식 36자 UUID 가 아니면 400 INVALID_PAYMENT_REQUEST") {
             withTests(
                 nameFn = { "Idempotency-Key = '$it'" },
-                // UUID.fromString 이 받아 주는 짧은 값, 길이는 맞지만 UUID 가 아닌 값, 빈 값
                 "1-2-3-4-5",
                 "0f8fad5b-d9cb-469f-a165-70867728950z",
                 "",

@@ -6,7 +6,6 @@ import io.kotest.assertions.throwables.shouldThrowAny
 import io.kotest.core.spec.style.FunSpec
 import java.net.ServerSocket
 
-// 설정 검증과 파티션 수 확인 규칙. 진짜 브로커가 필요한 토픽 조회는 로컬 compose 에서 확인한다 (M0 §10).
 class FakePgKafkaTest :
     FunSpec({
         val settings =

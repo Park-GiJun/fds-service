@@ -10,11 +10,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 
-/**
- * DB 접속 설정 (`fds.db.*`, config-repo 의 `<service>.yml`). 값은 환경변수에서만 오고 기본값이 없다.
- *
- * @property url `r2dbc:postgresql://${<SVC>_DB}` (naming §8)
- */
 @ConfigurationProperties("fds.db")
 data class FdsDbProperties(
     val url: String,
@@ -28,7 +23,6 @@ data class FdsDbProperties(
     }
 }
 
-/** `fds.db.url`이 있는 서비스에 커넥션 풀 · `R2dbcDatabase` · [TransactionPort]를 만든다. */
 @AutoConfiguration
 @ConditionalOnProperty(prefix = "fds.db", name = ["url"])
 @EnableConfigurationProperties(FdsDbProperties::class)

@@ -18,10 +18,8 @@ import org.apache.kafka.common.errors.TimeoutException
 import org.apache.kafka.common.serialization.StringSerializer
 import tools.jackson.databind.node.ObjectNode
 
-// 브로커 없이 MockProducer 로 발행 레코드의 모양과 ack 대기를 확인한다. 진짜 브로커 확인은 로컬 compose 에서 한다 (M0 §10).
 class KafkaPaymentEventPublisherTest :
     FunSpec({
-        // libs/contracts 스냅샷(payment.transaction.authorized.v1.json)의 payload 와 같은 값
         val payload =
             TransactionAuthorizedV1(
                 txnId = TxnId("pg_01JAH7Q4ZK3V9X2M5N8P6R1T0W"),

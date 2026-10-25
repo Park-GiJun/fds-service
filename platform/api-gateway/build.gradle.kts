@@ -1,4 +1,3 @@
-// api-gateway.  19302
 plugins {
     id("fds.spring-service")
 }

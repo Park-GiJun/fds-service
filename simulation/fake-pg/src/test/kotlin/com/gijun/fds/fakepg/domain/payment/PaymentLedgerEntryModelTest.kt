@@ -14,7 +14,6 @@ import io.kotest.property.arbitrary.filter
 import io.kotest.property.arbitrary.long
 import io.kotest.property.checkAll
 
-// 모델 불변식은 DB 제약(chk_payment_ledger_amount_positive · chk_payment_ledger_txn_id)과 같은 규칙이다. approvedAt 규칙은 모델에만 있다.
 class PaymentLedgerEntryModelTest :
     FunSpec({
         val decided = Arb.enum<PaymentLedgerEntryType>().filter { it != PaymentLedgerEntryType.DECLINED }
@@ -34,7 +33,6 @@ class PaymentLedgerEntryModelTest :
         }
 
         test("금액이 0 이면 어떤 기록도 만들 수 없다") {
-            // Money 는 0 원을 허용하지만 원장은 받지 않는다.
             checkAll(Arb.enum<PaymentLedgerEntryType>()) { type ->
                 val base = if (type == PaymentLedgerEntryType.DECLINED) declined else authorized.copy(entryType = type)
                 shouldThrow<IllegalArgumentException> { base.copy(money = Money.krw(0)) }

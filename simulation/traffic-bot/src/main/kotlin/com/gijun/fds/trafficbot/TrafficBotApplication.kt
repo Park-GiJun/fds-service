@@ -19,13 +19,11 @@ import kotlinx.coroutines.runBlocking
 
 private val log = KotlinLogging.logger {}
 
-/** 지금은 fake-pg 에 결제 요청을 한 번 보내고 끝난다. 제어 API 와 가상 시계는 SIM001 §2 · §5. */
 fun main() =
     runBlocking {
         val client =
             HttpClient(CIO) {
                 install(ContentNegotiation) {
-                    // fake-pg 와 같은 직렬화 규칙 (ADR-0007, ContractJson)
                     register(ContentType.Application.Json, JacksonConverter(ContractJson.mapper))
                 }
             }

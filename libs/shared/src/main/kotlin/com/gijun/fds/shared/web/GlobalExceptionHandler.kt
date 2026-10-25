@@ -16,7 +16,6 @@ import org.springframework.web.bind.annotation.RestControllerAdvice
 
 private val log = KotlinLogging.logger {}
 
-/** 응답 봉투 (naming §7). 성공이면 `data`, 실패면 `error`만 채운다. */
 data class ApiResponse<T>(
     val data: T? = null,
     val error: ApiError? = null,
@@ -36,7 +35,6 @@ data class ApiError(
     val message: String,
 )
 
-/** [DomainException] 카테고리 → HTTP status. 에러코드 enum 에는 status 를 넣지 않는다 (CLAUDE.md). */
 @RestControllerAdvice
 class GlobalExceptionHandler {
     @ExceptionHandler(DomainException::class)

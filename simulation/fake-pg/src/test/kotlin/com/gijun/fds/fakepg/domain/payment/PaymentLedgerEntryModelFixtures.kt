@@ -6,7 +6,6 @@ import com.gijun.fds.contracts.vo.UserId
 import java.time.Instant
 import java.util.UUID
 
-/** 원장 기록 테스트 데이터. 기본값을 두고 필요한 필드만 `copy()`로 바꾼다 (code-convention §9.2). */
 object PaymentLedgerEntryModelFixtures {
     val IDEMPOTENCY_KEY: UUID = UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e")
     val TXN_ID = TxnId("pg_01JB0000000000000000000000")

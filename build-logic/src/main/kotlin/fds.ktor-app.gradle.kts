@@ -1,5 +1,3 @@
-// 시뮬레이션 앱(fake-pg, traffic-bot)의 기반: Ktor server + Jackson 3 + logback.
-// FDS 바깥 시스템이라 libs/shared 에 의존하지 않는다 (ADR-0002). 계약은 libs/contracts 로만 공유한다.
 plugins {
     id("fds.kotlin")
     id("fds.testing")

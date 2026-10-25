@@ -7,11 +7,6 @@ import com.gijun.fds.fakepg.domain.payment.PaymentModel
 import com.gijun.fds.fakepg.exception.InvalidPaymentRequestException
 import java.time.Instant
 
-/**
- * 결제 요청 본문 (SIM001 §6.1). 금액은 원 단위 정수다.
- *
- * @property simulatedApprovedAt 선택. 봇이 `CATCH_UP` 구간에서만 보낸다 (SIM001 §2.4)
- */
 data class PaymentRequest(
     val userId: String,
     val merchantId: String,
@@ -23,7 +18,6 @@ data class PaymentRequest(
     val cardMasked: String,
     val simulatedApprovedAt: Instant? = null,
 ) {
-    /** 값 객체 검증(빈 userId, 0 이하 금액, 잘못된 통화)에 걸리면 400 으로 바꾼다. */
     fun toModel(): PaymentModel =
         try {
             PaymentModel(
@@ -41,7 +35,6 @@ data class PaymentRequest(
         }
 }
 
-/** 결제 응답. 같은 `Idempotency-Key`로 다시 보내면 같은 `txnId`·`approvedAt`이 돌아온다. */
 data class PaymentResponse(
     val status: String,
     val txnId: String,

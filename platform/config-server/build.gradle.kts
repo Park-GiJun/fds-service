@@ -1,4 +1,3 @@
-// config-server.  19301
 plugins {
     id("fds.spring-service")
 }

@@ -21,7 +21,6 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.r2dbc.insert
 import org.jetbrains.exposed.v1.r2dbc.selectAll
 
-// 표 정의가 V1__payment_ledger.sql 과 맞는지, 동시 요청을 막는 제약이 실제로 걸리는지 진짜 PostgreSQL 로 확인한다 (SIM001 §6.1).
 class PaymentLedgerTableTest :
     FunSpec({
         lateinit var db: FakePgDatabase
@@ -94,8 +93,6 @@ class PaymentLedgerTableTest :
 
             ConstraintViolations.nameOf(failure) shouldBe PaymentLedgerTable.UQ_TXN_ENTRY
         }
-
-        // 아래 두 CHECK 는 모델 불변식이 먼저 막으므로 모델을 거치지 않고 직접 넣어 DB 쪽 방어선을 확인한다.
 
         test("금액이 0 이면 chk_payment_ledger_amount_positive 가 막는다") {
             val failure =

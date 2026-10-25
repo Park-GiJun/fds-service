@@ -31,10 +31,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import org.jetbrains.exposed.v1.r2dbc.selectAll
 
-// 결제 흐름을 진짜 PostgreSQL 과 발행 대역으로 확인한다 (SIM001 §6.1, M0 §10 테스트 목록).
 class PaymentServiceTest :
     FunSpec({
-        // 나노초까지 있는 시계: approvedAt 이 마이크로초로 잘리는지 보려고 일부러 둔다.
         val now = Instant.parse("2026-10-25T03:15:30.123456789Z")
         val clock = Clock.fixed(now, ZoneOffset.UTC)
         val key = UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e")
@@ -90,7 +88,6 @@ class PaymentServiceTest :
             shouldThrow<PgUnavailableException> { service.authorize(key, payment) }
             val authorized = db.read { ledger.findEntries(key) }.single()
 
-            // 재시도 사이에 시계가 흘러도 원장의 approvedAt 을 쓴다.
             val later = Clock.offset(clock, Duration.ofMinutes(5))
             val retried = PaymentService(db, ledger, publisher, TxnIdGenerator(later, Random(2)), later).authorize(key, payment)
 
@@ -117,7 +114,6 @@ class PaymentServiceTest :
 
             results.map { it.txnId }.toSet() shouldHaveSize 1
             entryTypes() shouldBe listOf(PaymentLedgerEntryType.AUTHORIZED, PaymentLedgerEntryType.PUBLISHED)
-            // 겹친 요청이 같은 txnId 로 한 번 더 발행할 수는 있다 (FDS 는 txnId 로 멱등, SIM001 §6.1).
             publisher.published.map { it.txnId }.toSet() shouldBe setOf(results.first().txnId)
         }
 

@@ -22,11 +22,8 @@ import org.apache.kafka.clients.producer.MockProducer
 import org.apache.kafka.clients.producer.Producer
 import org.apache.kafka.common.serialization.StringSerializer
 
-// e2e: 진짜 기동 모듈 fakePg() 를 진짜 PostgreSQL 에 붙여 띄우고 HTTP 로 부른다. Kafka 는 MockProducer 로 바꿔 끼운다.
-// 흐름의 세부(재시도 · 동시 요청)는 PaymentServiceTest 가 본다. 여기서는 조립이 맞는지(요청 → 원장 → 발행 → 응답)만 본다.
 class FakePgApplicationTest :
     FunSpec({
-        // application.conf 대신 쓴다. 환경변수(FAKEPG_DB 등) 없이 테스트 DB 를 넘긴다.
         fun ApplicationTestBuilder.fakePg(
             settings: FakePgDatabase.Settings,
             connectProducer: () -> Producer<String, String> = { MockProducer(true, null, StringSerializer(), StringSerializer()) },

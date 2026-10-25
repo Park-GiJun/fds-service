@@ -33,11 +33,9 @@ const val SEQ_PER_KEY = 50
 
 @SpringBootApplication
 class SpikeS3Application {
-    /** shared 의 기동 시 토픽 검증이 실제 컨텍스트에서 도는지도 함께 본다. */
     @Bean
     fun requiredTopics(): RequiredTopics = RequiredTopics(mapOf(SPIKE_TOPIC to SPIKE_PARTITIONS))
 
-    /** 기동 후 컨테이너 설정(ackMode · asyncAcks)을 기록한다 (S3 ③). */
     @Bean
     fun containerReport(registry: KafkaListenerEndpointRegistry) =
         ApplicationRunner {
@@ -71,7 +69,6 @@ object SpikeEventTable : Table("spike_event") {
     override val primaryKey = PrimaryKey(id)
 }
 
-/** 키 100개 × 각 50건. 키 사이는 섞되 키 안에서는 seq 순서대로 보낸다. 보내고 종료한다. */
 @Component
 @ConditionalOnProperty(name = ["spike.mode"], havingValue = "produce")
 class SpikeProducer(
@@ -96,7 +93,6 @@ class SpikeProducer(
     private fun keyOf(index: Int) = "k%03d".format(index)
 }
 
-/** 후보 A: suspend 리스너. 컨테이너가 이 함수의 완료를 기다리는지(같은 파티션 직렬 처리)가 핵심이다. */
 @Component
 @ConditionalOnProperty(name = ["spike.mode"], havingValue = "suspend")
 class SuspendListener(
@@ -108,13 +104,12 @@ class SuspendListener(
         ack: Acknowledgment,
     ) {
         val startedAt = Instant.now()
-        delay(Random.nextLong(0, 4)) // 처리 시간 흉내. 비동기로 겹쳐 돌면 순서가 뒤집힌다
+        delay(Random.nextLong(0, 4))
         record(transactions, "suspend", record, startedAt)
         ack.acknowledge()
     }
 }
 
-/** 후보 B: 리스너 안 runBlocking 경계 (ADR-0009 의 실패 시 대안). 컨테이너 스레드가 끝날 때까지 막힌다. */
 @Component
 @ConditionalOnProperty(name = ["spike.mode"], havingValue = "blocking")
 class BlockingListener(

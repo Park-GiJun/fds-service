@@ -29,29 +29,22 @@ import org.apache.kafka.clients.producer.Producer
 
 private val log = KotlinLogging.logger {}
 
-// 종료할 때 남은 레코드를 보내고 닫기까지 기다리는 상한
 private val PRODUCER_CLOSE_TIMEOUT: Duration = Duration.ofSeconds(5)
 
 fun main(args: Array<String>) {
     EngineMain.main(args)
 }
 
-/** application.conf 가 부르는 진입 모듈. */
 fun Application.module() {
     fakePg(connectProducer = { FakePgKafka.connect(kafkaSettings()) })
 }
 
-/**
- * 기동 모듈 본체. 테스트는 브로커 없이 [connectProducer]로 `MockProducer`를 넘긴다.
- * DB → Kafka 순으로 연결하고, 하나라도 실패하면 기동이 멈춘다.
- */
 fun Application.fakePg(connectProducer: () -> Producer<String, String>) {
     val database = FakePgDatabase.connect(dbSettings())
     val producer =
         runCatching(connectProducer)
             .onFailure { database.close() }
             .getOrThrow()
-    // 요청 처리가 끝난 뒤 불린다. 발행 ack 를 기다리는 요청이 producer 보다 먼저 끝난다.
     monitor.subscribe(ApplicationStopped) {
         producer.close(PRODUCER_CLOSE_TIMEOUT)
         database.close()

@@ -193,11 +193,19 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 | 단계 | 동작 |
 |---|---|
 | 0 | 서버 장애 판정(§6.2, 0.1%). 걸리면 기록 없이 503 `PG_UNAVAILABLE` |
-| 1 | `Idempotency-Key`로 원장 조회. `PUBLISHED`가 있으면 그 `txnId`로 200 (재발행 없음). `DECLINED`가 있으면 402 |
+| 1 | `Idempotency-Key`로 원장 조회. 기록이 있는데 요청의 `userId`·금액·통화가 기록과 다르면 422 `IDEMPOTENCY_KEY_MISMATCH` (아래). `PUBLISHED`가 있으면 그 `txnId`로 200 (재발행 없음). `DECLINED`가 있으면 402 |
 | 2 | 판정 기록이 없으면 승인/거절 판정(지금은 항상 승인, §6.2). 거절이면 `DECLINED`를 추가하고 402 (이벤트 없음) |
-| 3 | 승인이면 새 `txnId`(`pg_<ULID>`)로 `AUTHORIZED`를 추가. 이미 `AUTHORIZED`만 있으면(이전 시도가 발행 중 실패) **그 `txnId`를 재사용** |
-| 4 | `payment.transaction.authorized.v1` 발행, ack 대기. 실패하면 503 (`AUTHORIZED`만 남아 재시도 때 3에서 재사용) |
+| 3 | 승인이면 새 `txnId`(`pg_<ULID>`)와 `approvedAt`으로 `AUTHORIZED`를 추가. 이미 `AUTHORIZED`만 있으면(이전 시도가 발행 중 실패) **그 기록의 `txnId`·`approvedAt`을 재사용** |
+| 4 | `payment.transaction.authorized.v1` 발행, ack 대기. 실패하면 503 `PG_UNAVAILABLE` (`AUTHORIZED`만 남아 재시도 때 3에서 재사용) |
 | 5 | `PUBLISHED`를 추가하고 200 |
+
+**구현 규칙 (2026-10-25)**
+- **발행 ack를 기다리는 동안 DB 트랜잭션을 열어 두지 않는다.** 1(조회)·3(추가)·5(추가)는 각각 짧은 트랜잭션이고 4는 트랜잭션 밖이다. ack 대기(최대 `delivery-timeout-ms`)가 커넥션을 붙잡으면 동시 요청 몇 개로 풀이 바닥난다.
+- UNIQUE 위반으로 1단계부터 다시 읽는 재시도는 **최대 3회**다. 넘으면 503 `PG_UNAVAILABLE`.
+- **같은 키, 다른 본문 → 422 `IDEMPOTENCY_KEY_MISMATCH`.** 재발행 이벤트는 원장에 없는 필드(`merchantId`·`mcc`·`channel`·`country`·`cardMasked`)를 그때 받은 요청에서 채우므로, 본문이 바뀌면 같은 `txnId`로 내용이 다른 이벤트가 나간다. 원장에 있는 `userId`·금액·통화만 비교한다. 원장에 없는 필드까지 막으려면 요청 해시 컬럼이 필요한데, 봇은 항상 같은 본문으로 재시도하므로 두지 않는다.
+- **발행 실패도 0.1% 서버 장애(§6.2)와 같은 503 `PG_UNAVAILABLE`이다.** 봇에게는 둘 다 "같은 키로 재시도"라서 나눌 이유가 없다.
+- `approvedAt`은 **마이크로초로 자른다**(`simulatedApprovedAt` 포함). 원장 `TIMESTAMPTZ`가 마이크로초까지라, 자르지 않으면 첫 발행과 재발행의 `approvedAt`이 달라진다. `simulatedApprovedAt`의 미래 시각 검사는 새 판정(3의 새 `AUTHORIZED`)에서만 한다.
+- `txnId`의 ULID(48비트 ms 시각 + 80비트 난수, Crockford base32 26자)는 라이브러리 없이 fake-pg `domain`에서 만든다. `Clock`·`Random`을 주입받는다. 실행마다 달라도 되므로(§6.2) seed 재현 대상이 아니다.
 
 - 4에서 ack를 못 받았지만 실제로는 기록된 경우, 재시도가 같은 `txnId`로 다시 발행한다. FDS는 멱등이라 문제없다.
 - 봇이 재시도를 포기하면 `AUTHORIZED`만 남고, 이벤트가 나갔을 수도 있다. 그 알림은 리포트에서 `UNKNOWN`이 된다.

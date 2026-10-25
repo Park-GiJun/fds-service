@@ -23,7 +23,7 @@ import org.apache.kafka.clients.producer.Producer
 import org.apache.kafka.common.serialization.StringSerializer
 
 // e2e: 진짜 기동 모듈 fakePg() 를 진짜 PostgreSQL 에 붙여 띄우고 HTTP 로 부른다. Kafka 는 MockProducer 로 바꿔 끼운다.
-// 결제 흐름(원장 기록·발행)은 아직 구현 전이라 여기서 보지 않는다 (M0 §10).
+// 흐름의 세부(재시도 · 동시 요청)는 PaymentServiceTest 가 본다. 여기서는 조립이 맞는지(요청 → 원장 → 발행 → 응답)만 본다.
 class FakePgApplicationTest :
     FunSpec({
         // application.conf 대신 쓴다. 환경변수(FAKEPG_DB 등) 없이 테스트 DB 를 넘긴다.
@@ -43,9 +43,10 @@ class FakePgApplicationTest :
             application { fakePg(connectProducer) }
         }
 
-        test("DB 에 붙어 기동하고 결제 요청에 200 APPROVED 를 돌려준다") {
+        test("결제 요청이면 payment.transaction.authorized.v1 을 발행하고 그 txnId 로 200 APPROVED 를 돌려준다") {
+            val producer = MockProducer(true, null, StringSerializer(), StringSerializer())
             testApplication {
-                fakePg(FakePgTestDatabase.newSettings())
+                fakePg(FakePgTestDatabase.newSettings()) { producer }
 
                 val response =
                     client.post("/v1/payments") {
@@ -55,7 +56,12 @@ class FakePgApplicationTest :
                     }
 
                 response.status shouldBe HttpStatusCode.OK
-                ContractJson.mapper.readTree(response.bodyAsText())["status"].asString() shouldBe "APPROVED"
+                val body = ContractJson.mapper.readTree(response.bodyAsText())
+                body["status"].asString() shouldBe "APPROVED"
+                val record = producer.history().single()
+                record.topic() shouldBe "payment.transaction.authorized.v1"
+                record.key() shouldBe "u_000001"
+                ContractJson.mapper.readTree(record.value())["payload"]["txnId"].asString() shouldBe body["txnId"].asString()
             }
         }
 

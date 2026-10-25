@@ -1,10 +1,14 @@
 package com.gijun.fds.fakepg
 
 import com.gijun.fds.contracts.ContractJson
+import com.gijun.fds.fakepg.domain.payment.TxnIdGenerator
 import com.gijun.fds.fakepg.exception.ErrorResponse
 import com.gijun.fds.fakepg.exception.FakePgException
 import com.gijun.fds.fakepg.infrastructure.kafka.FakePgKafka
+import com.gijun.fds.fakepg.infrastructure.kafka.KafkaPaymentEventPublisher
 import com.gijun.fds.fakepg.infrastructure.persistence.FakePgDatabase
+import com.gijun.fds.fakepg.infrastructure.persistence.payment.PaymentLedgerRepository
+import com.gijun.fds.fakepg.service.payment.PaymentService
 import com.gijun.fds.fakepg.web.payment.paymentRoutes
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.http.ContentType
@@ -18,7 +22,9 @@ import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.response.respond
 import io.ktor.server.routing.routing
+import java.time.Clock
 import java.time.Duration
+import kotlin.random.Random
 import org.apache.kafka.clients.producer.Producer
 
 private val log = KotlinLogging.logger {}
@@ -62,8 +68,17 @@ fun Application.fakePg(connectProducer: () -> Producer<String, String>) {
     install(ContentNegotiation) {
         register(ContentType.Application.Json, JacksonConverter(ContractJson.mapper))
     }
+    val clock = Clock.systemUTC()
+    val paymentService =
+        PaymentService(
+            database = database,
+            ledger = PaymentLedgerRepository(),
+            publisher = KafkaPaymentEventPublisher(producer),
+            txnIds = TxnIdGenerator(clock, Random.Default),
+            clock = clock,
+        )
     routing {
-        paymentRoutes()
+        paymentRoutes(paymentService)
     }
 
     log.info { "fake-pg 기동" }

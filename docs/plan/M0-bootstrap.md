@@ -252,6 +252,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 
 - [x] 모듈 `simulation/fake-pg` (`fds.ktor-app`), 패키지 루트 `com.gijun.fds.fakepg`. 빌드 의존성(Exposed R2DBC · kafka-clients · embedded-postgres)만 잡힌 상태
 - [ ] **DB**: Exposed R2DBC를 직접 쓴다 (r2dbc-pool, 재시도 1회, 기동 시 메타데이터 warm-up). 트랜잭션 헬퍼는 fake-pg 안에 작게 둔다 (shared의 `TransactionPort`를 쓰지 않는다). 접속 정보는 env `FAKEPG_DB`, `DB_USERNAME`, `DB_PASSWORD`. `java.util.UUID` 컬럼은 Exposed 1.x에서 `javaUUID()`
+  - [x] (2026-10-25) `PaymentLedgerRepository`: `findEntries(idempotencyKey)`(추가 순서대로)와 `append(entry)`. 트랜잭션은 열지 않는다. 동시 요청이 겹쳐 UNIQUE 3종에 걸리면 `DuplicateLedgerEntryException(constraintName)`을 던지고, 받은 쪽은 새 트랜잭션에서 다시 읽는다. 제약 판별은 main `infrastructure/persistence/ConstraintViolations`(shared 와 같은 방식)로 옮겼다
 - [ ] **Kafka**: 순수 `kafka-clients` producer. 설정은 HOCON(`fake-pg.kafka.*`): `acks=all`, `enable.idempotence=true`, `StringSerializer`, key = `userId`. 값은 `ContractJson`으로 직렬화한 envelope. 레코드 timestamp는 지정하지 않는다 (SIM001 §2.5)
 - [ ] `POST /v1/payments`: `Idempotency-Key` 필수, 발행 ack 후 200, 원장 `AUTHORIZED → PUBLISHED` 기록 (SIM001 §6.1). 선택 필드 `simulatedApprovedAt` (미래면 거부)
   - [x] (2026-10-20) 뼈대: 요청·응답 DTO를 `web/payment/v1/PaymentDtos.kt`로 두고 `ContentNegotiation` + `ContractJson`으로 주고받는다. 응답은 아직 `status`만

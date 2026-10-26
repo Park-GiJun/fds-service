@@ -336,6 +336,32 @@ com.gijun.fds.<app>/
 
 **레이어 우선**으로 나눈다 (2026-10-22). 최상위 패키지가 레이어이고, 그 아래에 기능(`payment` …)을 둔다. FDS 서비스의 application이 레이어 우선인 것과 같은 방향이다.
 
+**traffic-bot 패키지 (2026-10-26)**
+
+```
+com.gijun.fds.trafficbot/
+├─ TrafficBotApplication.kt
+├─ domain/
+│   ├─ clock/     SimulationClock                          가상 now, CATCH_UP → REALTIME 전환 (벽시계는 Clock 주입)
+│   ├─ persona/   Persona · PersonaSpecModel · AmountSampler · ArrivalSampler
+│   ├─ user/      UserModel · ApprovalHistoryModel         자격(n, spanDays)과 90일 최대치 (§4.1)
+│   ├─ scenario/  InjectionPlanModel · InjectionPlanner     seed → 주입 계획 (§4.1)
+│   ├─ payment/   PaymentModel · IdempotencyKeys            거래 1건(사용자 · 순번 · 금액 · 가상 시각 · 시나리오), 결정적 키 (§4.2)
+│   └─ run/       RunSpecModel · RunStatus · RunProgressModel · RunRandom
+├─ service/
+│   ├─ run/       RunService                                실행 1개 보장, 시작 · 조회 · rate · 주입 · 정지 (§5.1)
+│   └─ traffic/   TrafficGenerator                          사용자별 다음 거래 큐, 처리량 상한, 작업자, 재시도, 정답 발행
+├─ web/run/       RunRoutes.kt · v1/RunDtos.kt
+├─ infrastructure/
+│   ├─ client/fakepg/  FakePgClient · v1/PaymentDtos.kt
+│   └─ kafka/          TrafficBotKafka · GroundTruthPublisher · RunStartedPublisher
+└─ exception/     TrafficBotException
+```
+
+- **난수는 `RunRandom` 한 곳에서만 만든다.** seed와 사용자 번호로 사용자별 `Random`을 파생하고, sampler · planner는 `Random`을 인자로만 받는다. 작업자가 여러 개라 전역 난수 하나를 나눠 쓰면 소비 순서가 실행마다 달라져 §2.3 재현성이 깨진다. 503 재시도는 난수를 소비하지 않는다.
+- `service/run`(제어 · 상태 전이)과 `service/traffic`(거래 생성 · 전송)을 나눈다. 테스트 대상이 다르다: 앞은 상태 전이와 409, 뒤는 사용자별 순서와 재현성.
+- 인터페이스로 빼는 것은 `GroundTruthPublisher` · `RunStartedPublisher`뿐이다 (§8.2). `FakePgClient`는 구현 하나만 두고, 테스트에서는 Ktor `MockEngine`으로 503 · 지연을 흉내 낸다.
+
 ### 8.2 지키는 것 (최소한)
 - **의존 방향은 `web → service → domain`, `service → infrastructure`** 다. 거꾸로 부르지 않고, `domain`은 아무 레이어도 부르지 않는다.
 - **`domain`·`service`는 Ktor·Exposed·kafka-clients 타입을 쓰지 않는다.** 표 정의와 SQL은 `infrastructure/persistence`에만, `ProducerRecord`는 `infrastructure/kafka`에만 둔다. 값 타입은 contracts의 `UserId`·`TxnId`·`Money`를 쓴다.

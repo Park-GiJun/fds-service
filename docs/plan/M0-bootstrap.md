@@ -274,6 +274,10 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
   - (2026-10-25) 로컬에서 홈서버 DB·브로커에 붙인 fake-pg 로 curl: 첫 요청 200(`pg_<ULID>` 발급), 같은 키 재요청은 같은 `txnId`·`approvedAt`으로 200(재발행 없음), 같은 키·다른 금액 422, 키 없음 400. 토픽에는 key = `userId`, CreateTime(발행 시각) 레코드 **1건**, envelope 필드 구성은 contracts 스냅샷과 같고 `occurredAt = approvedAt`. 원장은 `AUTHORIZED`·`PUBLISHED` 두 줄. 테스트 사용자 `u_smoke_000001`(시뮬레이션 사용자와 겹치지 않는 이름)로 남겼다
 - [ ] traffic-bot(SIM001 §2~§5). M1 범위지만 fake-pg와 함께 앞당길 수 있다. (2026-10-23) fake-pg 장애 주입 API는 설계에서 지웠다 (SIM001 §6.2) Pinpoint agent는 M1에서 붙인다
   - traffic-bot은 지금 `main()`에서 `Idempotency-Key`를 붙여 fake-pg에 한 번 요청하고 끝난다 (2026-10-20). 제어 API(SIM001 §5.1)를 만들려면 Ktor 서버로 바꿔야 한다
+  - [x] (2026-10-26) 패키지 구조를 SIM001 §8.1에 확정하고, 새 용어 `RunStatus` · `Injection` · `InjectionPlan` · `ApprovalHistory`를 naming §1에 추가했다
+  - [x] (2026-10-26) Ktor 서버로 전환: `EngineMain` + `module()` → `trafficBot(fakePgEngine)`, HOCON `application.conf`(포트 19322, `sim.fake-pg.base-url = ${FAKEPG_BASE_URL}`, `request-timeout-ms = 15000` > fake-pg `delivery-timeout-ms`). 1회 호출 스파이크는 지웠다
+  - [x] (2026-10-26) `infrastructure/client/fakepg/FakePgClient.authorize(idempotencyKey, request)`: `expectSuccess`(503은 `ServerResponseException`), `HttpTimeout`, `ContractJson`. DTO를 fake-pg 계약에 맞췄다(요청 `simulatedApprovedAt`, 응답 `txnId` · `approvedAt`). 테스트는 `MockEngine`
+  - [ ] 다음: `domain`(clock · persona · `RunRandom` · `IdempotencyKeys`) → `web/run` 제어 API → `service/traffic`. 그 전에 SIM001에서 정할 것: `REALTIME` 트래픽 모델, `GET /api/sim/runs/current`, 재시도를 다 써도 실패하면 `FAILED`로 끝낼지
 - [ ] `simulation/sim-console` (SIM001 §5.4, ADR-0002 개정 2026-10-20): React + Vite + TypeScript, 봇 제어 API 클라이언트. **봇 제어 API가 먼저 있어야 한다.** 순서는 fake-pg 마무리 → 봇 제어 API → 콘솔. 스캐폴드할 때 `.gitignore`에 `node_modules`·`dist`를 넣는다
 
 **재작성 때 참고: 두 번째 구현의 로컬 검증 결과 (2026-10-20)**

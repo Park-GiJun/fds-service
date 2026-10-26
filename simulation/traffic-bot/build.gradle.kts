@@ -14,5 +14,6 @@ dependencies {
     implementation(libs.ktor.client.content.negotiation)
 
     implementation(libs.kafka.clients)
-    implementation(libs.jackson.module.kotlin)
+
+    testImplementation(libs.ktor.client.mock)
 }

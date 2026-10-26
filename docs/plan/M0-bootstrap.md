@@ -280,6 +280,9 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
   - [x] (2026-10-26) SIM001 결정: `REALTIME`은 `tps`가 거래 수를 정하고 사용자는 균등 무작위, 금액은 페르소나 분포(§2.2). `GET /api/sim/runs/current` 추가(§5.1 · §5.4). 503 · timeout은 같은 키로 재시도하고, 재시도를 다 쓰거나 400 · 422면 실행을 `FAILED`로 끝낸다(§5.1)
   - [x] (2026-10-26) domain 모델 · 타입 확정(SIM001 §8.1), 대상 배정 · `LEGIT_BIG_PURCHASE` 금액 · 채널 · 국가 · 카드 결정(§3.1 · §4.1), `RunStartedV1`에 `newUserPercent` · `eligibility` 추가(§5.3, 미발행 v1 직접 수정)
   - [ ] 다음: `domain`(clock · persona · `RunRandom` · `IdempotencyKeys`) → `web/run` 제어 API → `service/traffic`
+    - [x] (2026-10-26) `domain/run/RunRandom`(SplitMix64로 seed · 스트림 태그 · index를 섞어 `forPopulation` · `forPlan` · `forUser(index)` · `forRealtime` 분리) · `domain/clock/SimulationClock`(`start(wallClock, catchUpDays)`, 마이크로초 절단, `advanceTo`는 뒤로 가지 않고 벽시계 초과 거부, `phaseAt`은 `T0` 기준) · `domain/payment/IdempotencyKeys`(`(seed, runId, userId, 순번)` → v3 UUID). Kotest 16개 통과
+    - [ ] `CATCH_UP` 경계를 `T0`로 고정한 해석을 SIM001 §2.2에 반영할지 결정 (§2.2 "따라잡은 순간" vs §2.3 "`T0`만큼 평행 이동")
+    - [ ] 남은 domain: `persona` · `user` · `scenario` · `run`(`RunSpecModel` · `RunStatus` · `RunProgressModel`) · `payment/PaymentModel`
 - [ ] `simulation/sim-console` (SIM001 §5.4, ADR-0002 개정 2026-10-20): React + Vite + TypeScript, 봇 제어 API 클라이언트. **봇 제어 API가 먼저 있어야 한다.** 순서는 fake-pg 마무리 → 봇 제어 API → 콘솔. 스캐폴드할 때 `.gitignore`에 `node_modules`·`dist`를 넣는다
 
 **재작성 때 참고: 두 번째 구현의 로컬 검증 결과 (2026-10-20)**

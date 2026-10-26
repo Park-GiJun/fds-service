@@ -10,9 +10,17 @@ data class RunStartedV1(
     val catchUpDays: Int,
     val catchUpTps: Int,
     val userCount: Int,
+    val newUserPercent: Int,
+    val eligibility: EligibilitySpecV1,
     val personas: List<PersonaSpecV1>,
     val scenarioQuantities: Map<Scenario, Int>,
     val startedAt: Instant,
+)
+
+data class EligibilitySpecV1(
+    val minCount: Int,
+    val minSpanDays: Int,
+    val windowDays: Int,
 )
 
 data class PersonaSpecV1(

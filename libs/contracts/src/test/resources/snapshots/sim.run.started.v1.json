@@ -11,6 +11,8 @@
     "catchUpDays": 90,
     "catchUpTps": 500,
     "userCount": 10000,
+    "newUserPercent": 5,
+    "eligibility": { "minCount": 10, "minSpanDays": 7, "windowDays": 90 },
     "personas": [
       { "persona": "OFFICE_WORKER", "ratioPercent": 40, "medianKrw": 25000, "sigma": 0.7, "dailyRate": 0.7, "fixedAmountsKrw": [] },
       { "persona": "SUBSCRIBER", "ratioPercent": 15, "medianKrw": 9900, "sigma": 0.0, "dailyRate": 0.2, "fixedAmountsKrw": [9900, 14900] }

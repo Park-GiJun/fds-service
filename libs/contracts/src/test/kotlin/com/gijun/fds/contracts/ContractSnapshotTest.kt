@@ -1,5 +1,6 @@
 package com.gijun.fds.contracts
 
+import com.gijun.fds.contracts.message.EligibilitySpecV1
 import com.gijun.fds.contracts.message.GroundTruthRecordedV1
 import com.gijun.fds.contracts.message.PersonaSpecV1
 import com.gijun.fds.contracts.message.RunStartedV1
@@ -110,6 +111,8 @@ class ContractSnapshotTest :
                         catchUpDays = 90,
                         catchUpTps = 500,
                         userCount = 10_000,
+                        newUserPercent = 5,
+                        eligibility = EligibilitySpecV1(minCount = 10, minSpanDays = 7, windowDays = 90),
                         personas =
                             listOf(
                                 PersonaSpecV1("OFFICE_WORKER", 40, 25_000, 0.7, 0.7, emptyList()),

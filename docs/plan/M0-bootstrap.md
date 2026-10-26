@@ -278,6 +278,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
   - [x] (2026-10-26) Ktor 서버로 전환: `EngineMain` + `module()` → `trafficBot(fakePgEngine)`, HOCON `application.conf`(포트 19322, `sim.fake-pg.base-url = ${FAKEPG_BASE_URL}`, `request-timeout-ms = 15000` > fake-pg `delivery-timeout-ms`). 1회 호출 스파이크는 지웠다
   - [x] (2026-10-26) `infrastructure/client/fakepg/FakePgClient.authorize(idempotencyKey, request)`: `expectSuccess`(503은 `ServerResponseException`), `HttpTimeout`, `ContractJson`. DTO를 fake-pg 계약에 맞췄다(요청 `simulatedApprovedAt`, 응답 `txnId` · `approvedAt`). 테스트는 `MockEngine`
   - [x] (2026-10-26) SIM001 결정: `REALTIME`은 `tps`가 거래 수를 정하고 사용자는 균등 무작위, 금액은 페르소나 분포(§2.2). `GET /api/sim/runs/current` 추가(§5.1 · §5.4). 503 · timeout은 같은 키로 재시도하고, 재시도를 다 쓰거나 400 · 422면 실행을 `FAILED`로 끝낸다(§5.1)
+  - [x] (2026-10-26) domain 모델 · 타입 확정(SIM001 §8.1), 대상 배정 · `LEGIT_BIG_PURCHASE` 금액 · 채널 · 국가 · 카드 결정(§3.1 · §4.1), `RunStartedV1`에 `newUserPercent` · `eligibility` 추가(§5.3, 미발행 v1 직접 수정)
   - [ ] 다음: `domain`(clock · persona · `RunRandom` · `IdempotencyKeys`) → `web/run` 제어 API → `service/traffic`
 - [ ] `simulation/sim-console` (SIM001 §5.4, ADR-0002 개정 2026-10-20): React + Vite + TypeScript, 봇 제어 API 클라이언트. **봇 제어 API가 먼저 있어야 한다.** 순서는 fake-pg 마무리 → 봇 제어 API → 콘솔. 스캐폴드할 때 `.gitignore`에 `node_modules`·`dist`를 넣는다
 

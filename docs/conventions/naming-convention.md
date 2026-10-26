@@ -39,11 +39,15 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 | 시뮬레이션 구간 | **SimulationPhase** `CATCH_UP` / `REALTIME` | 과거를 따라잡는 구간 / 벽시계와 같은 구간 | Warmup, Backfill |
 | 시뮬레이션 실행 | **Run** · `runId` | 봇 실행 1회 (seed · 명세 · 정답이 묶이는 단위) | Session, Batch |
 | 페르소나 | **Persona** | 봇 가상 사용자의 소비 유형 | Profile(지출 프로필과 혼동) |
+| 자격 | **Eligibility** · `EligibilityRule` | 개인 baseline을 쓸 수 있는 조건 (`n ≥ 10` ∧ `spanDays ≥ 7`, F001 §5.2). 봇은 같은 값으로 자기 이력을 판단한다 | Qualification, Ready |
+| 채널 | **Channel** `ONLINE` / `OFFLINE` | 결제가 일어난 경로 | Medium, Source |
+| 사용자 집단 | **UserCohort** `REGULAR` / `NEW_JOINER` / `DRIFT` | 봇 사용자의 등장 방식 · 시나리오 대상 구분 (SIM001 §4.1) | Group, Segment |
+| 사용자 거래열 | **UserTraffic** | 봇이 사용자 한 명의 다음 거래(시각 · 금액 · 시나리오)를 정하는 상태 (SIM001 §8.1) | UserStream, UserSchedule |
 | 정답 | **GroundTruth** | 봇이 심은 이상 여부 | Answer, Label(운영자 레이블과 혼동) |
 | 실행 상태 | **RunStatus** `RUNNING` / `COMPLETED` / `STOPPED` / `FAILED` | 실행이 도는 중 / 끝까지 마침(`stopAfterCatchUp`) / 정지 요청으로 멈춤 / 오류로 멈춤. 구간(`SimulationPhase`)과 따로 둔다 (SIM001 §5.1) | RunState, Phase(구간과 혼동) |
 | 주입 | **Injection** | 봇이 시나리오 거래를 계획된 가상 시각(또는 실시간 즉석 요청)에 넣는 일 (SIM001 §4.1) | Attack, Fault(장애 주입과 혼동) |
 | 주입 계획 | **InjectionPlan** | 실행 시작 때 seed로 만든 "어떤 사용자 · 어떤 가상 시각 · 어떤 시나리오" 목록 | Schedule, Script |
-| 승인 이력 | **ApprovalHistory** | 봇이 사용자별로 들고 있는 자기 승인 기록. 자격(`n`, `spanDays`)과 최근 90일 최대치를 여기서 계산한다. `SPIKE_10X` · `COLD_LARGE`는 넣지 않는다 (SIM001 §4.1) | SpendingProfile(detection 소유와 혼동), History |
+| 승인 이력 | **ApprovalHistory** · `ApprovalRecord` | 봇이 사용자별로 들고 있는 자기 승인 기록(`ApprovalRecord` = 시각 + 금액). 자격(`n`, `spanDays`)과 최근 90일 최대치를 여기서 계산한다. `SPIKE_10X` · `COLD_LARGE`는 넣지 않는다 (SIM001 §4.1) | SpendingProfile(detection 소유와 혼동), History |
 
 **축약 규칙**: 축약은 `txn`(Transaction) 하나만 허용하고, 식별자(`TxnId`, `txnId`, `txn_id`)에서만 쓴다. 클래스나 개념 이름은 풀어 쓴다(`TransactionModel`). 그 밖의 축약(`amt`, `eval`, `cfg`, `usr`)은 쓰지 않는다. 단 룰 ID의 카테고리 코드(§11)는 예외다.
 

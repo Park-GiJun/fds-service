@@ -9,8 +9,8 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 | 절 | 내용 | 상태 |
 |---|---|---|
 | §2 | 시뮬레이션 시계와 콜드스타트 (따라잡기 구간) | **결정됨** (2026-10-18) |
-| §3 | 페르소나와 금액 분포 | **결정됨** (2026-10-18) |
-| §4 | 시나리오 주입과 정답 발행 시점 (시나리오 목록은 F001 §9) | **결정됨** (2026-10-18) |
+| §3 | 페르소나와 금액 분포 | **결정됨** (2026-10-18, 채널 · 국가 · 카드는 2026-10-26) |
+| §4 | 시나리오 주입과 정답 발행 시점 (시나리오 목록은 F001 §9) | **결정됨** (2026-10-18, 대상 배정 · `LEGIT_BIG_PURCHASE` 금액은 2026-10-26) |
 | §5 | 제어 API, 실행 명세(`sim.run.started.v1`), 시뮬레이션 콘솔(§5.4) | **결정됨** (2026-10-18, 콘솔은 2026-10-20, 실시간 트래픽 · 현재 실행 조회 · 실패 처리는 2026-10-26) |
 | §6 | fake-pg 결제 API, 승인–발행 정합성 (장애 주입 없음, §6.2) | **결정됨** (2026-10-18, 2026-10-19 원장식으로 변경, 2026-10-23 장애 주입 제거) |
 | §7 | 품질 리포트 (`simulation/quality-report`), 실행 간 FDS 상태 초기화 | **결정됨** (2026-10-18) |
@@ -98,6 +98,7 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 - 기본 비율 `30 / 40 / 15 / 15`, 사용자 1만 명. 금액은 **100원 단위로 반올림**하고 최소 100원이다.
 - 사용자 등장: 95%는 `T0 − 90일`부터 있다. **5%는 따라잡기 구간 중간에 "신규 가입"으로 등장**한다 (`COLD_LARGE` 대상).
 - `userId`·`merchantId` 형식은 naming §10을 따른다. 가맹점·MCC는 페르소나별 가중치로 뽑는다 (탐지에는 쓰지 않는다).
+- (2026-10-26) 국가는 `KR`로 고정한다. 채널(`ONLINE`/`OFFLINE`)은 페르소나별 `ONLINE` 비율로 뽑는다: `STUDENT` 70% · `OFFICE_WORKER` 50% · `HIGH_SPENDER` 40% · `SUBSCRIBER` 100%. 카드는 사용자당 하나(`****-****-****-<4자리>`)를 사용자 난수로 만든다. 셋 다 탐지에 쓰지 않으므로 실행 명세에 싣지 않는다.
 
 ### 3.2 파라미터 위치
 - 기본값은 봇 HOCON(`sim.personas.<name>.median-krw` / `sigma` / `daily-rate`, `sim.persona-mix`)에 둔다.
@@ -123,6 +124,11 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 - `SPIKE_10X` 금액에는 하한을 두지 않는다 (2026-10-19 결정). `STUDENT`는 최대치가 약 2.5만 원이라 spike 상당수가 F001 `FLOOR`(30만 원) 아래로 떨어지고, 정답은 그대로 `expectedAnomaly = true`라 FN으로 잡힌다. 리포트는 이 몫을 FLOOR가 놓치는 소액 급증으로 읽는다. 짧은 시간에 여러 번 나눠 결제하는 패턴은 건별 금액 룰의 범위가 아니고 F002(velocity) 시나리오로 다룬다 (F001 §1.2).
 - `SPIKE_10X`·`COLD_LARGE` 거래는 **봇의 자격·최대치 계산 이력에서 뺀다** (FDS가 PENDING으로 baseline에서 빼는 것과 같다). 넣으면 다음 spike가 부풀려진 최대치로 계산된다.
 - `DRIFT`는 시작 후 1~4주차에 금액을 ×1.1, ×1.21, ×1.331, ×1.4641로 올린다. 4주가 끝난 뒤에는 4주차 수준을 유지하고 `NORMAL`로 표시한다. 시작 시각은 따라잡기 14일째부터 끝나기 28일 전 사이에 뽑는다.
+- **대상 배정 (2026-10-26)**: 한 사용자에게는 시나리오를 **하나만** 배정한다 (비복원 추출). 시나리오끼리 원인이 섞이면 리포트에서 FN · FP를 한 시나리오로 돌릴 수 없다.
+  - 사용자 집단(`UserCohort`)은 `REGULAR`(처음부터 있음) · `NEW_JOINER`(따라잡기 중간 가입) · `DRIFT`다. `COLD_LARGE`는 `NEW_JOINER`에서, 나머지 시나리오는 `REGULAR`에서만 뽑는다.
+  - `DRIFT` 집단은 `OFFICE_WORKER` `REGULAR` 사용자에서 먼저 뽑고, `SPIKE_10X`는 남은 `STUDENT` · `OFFICE_WORKER` `REGULAR`에서 뽑는다. 수량 검증(400)도 이 차감 뒤의 집단 크기로 한다.
+  - 계획 단계는 `Scenario.entries` 순서로 돈다. 요청 본문 맵의 순서대로 돌면 같은 seed에서도 난수 소비 순서가 바뀐다.
+- `LEGIT_BIG_PURCHASE` 금액 (2026-10-26): log-normal 중앙값 1,000,000원 · σ 0.15 (대략 75만~135만 원), 100원 단위. `SPIKE_10X`의 8~15배처럼 이 문서에 고정하고 설정으로 빼지 않는다.
 - 시나리오 목록과 기대 결과는 F001 §9가 정본이다. 여기서는 주입 방법만 정한다.
 
 ### 4.2 정답 발행 시점
@@ -155,7 +161,8 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 
 ### 5.3 실행 명세 (`sim.run.started.v1`)
 - 실행을 시작하면 봇이 명세를 **`sim.run.started.v1`**(key = `runId`, 파티션 1)에 발행한다. 품질 리포트는 정답·알림과 함께 이 토픽을 읽는다 (§7.2).
-- 페이로드 `RunStartedV1`: `runId`, `seed`, `t0`, `catchUpDays`, `catchUpTps`, `userCount`, 페르소나 최종 파라미터와 비율, 시나리오 수량, `startedAt`.
+- 페이로드 `RunStartedV1`: `runId`, `seed`, `t0`, `catchUpDays`, `catchUpTps`, `userCount`, `newUserPercent`, `eligibility`(`minCount` · `minSpanDays` · `windowDays`), 페르소나 최종 파라미터와 비율, 시나리오 수량, `startedAt`.
+- (2026-10-26) `newUserPercent`와 `eligibility`를 v1에 추가했다. 둘 다 거래열을 바꾸는 값인데 명세에 없었다 (§3.2 "최종 값 전체"). 아직 발행 전이라 v1을 직접 고쳤다.
 - (2026-10-23) `faultsEnabled`를 v1에서 지웠다 (§6.2). 아직 발행한 적이 없는 토픽이라 `v2`로 옮기지 않고 v1을 직접 고쳤다. 발행이 시작된 뒤에는 ADR-0007대로 필드 추가만 한다.
 - 기각: 봇 API에서만 조회(재시작하면 사라진다), 정답 레코드마다 명세 싣기(중복이 너무 크다).
 
@@ -366,6 +373,34 @@ com.gijun.fds.trafficbot/
 - **난수는 `RunRandom` 한 곳에서만 만든다.** seed와 사용자 번호로 사용자별 `Random`을 파생하고, sampler · planner는 `Random`을 인자로만 받는다. 작업자가 여러 개라 전역 난수 하나를 나눠 쓰면 소비 순서가 실행마다 달라져 §2.3 재현성이 깨진다. 503 재시도는 난수를 소비하지 않는다.
 - `service/run`(제어 · 상태 전이)과 `service/traffic`(거래 생성 · 전송)을 나눈다. 테스트 대상이 다르다: 앞은 상태 전이와 409, 뒤는 사용자별 순서와 재현성.
 - 인터페이스로 빼는 것은 `GroundTruthPublisher` · `RunStartedPublisher`뿐이다 (§8.2). `FakePgClient`는 구현 하나만 두고, 테스트에서는 Ktor `MockEngine`으로 503 · 지연을 흉내 낸다.
+
+**traffic-bot domain 모델과 타입 (2026-10-26)**
+
+| 대상 | 타입 | 이유 |
+|---|---|---|
+| 공용 값 | contracts `UserId` · `TxnId` · `Money` · `Scenario` · `SimulationPhase` | 봇에 같은 타입을 다시 만들지 않는다 (§8.2) |
+| 거래 금액 | `Money` | 금액에 부동소수점 금지 |
+| 금액 파라미터 (중앙값 · 고정 금액) · 이력 금액 | `Long` (KRW) | `PersonaSpecV1`과 같다. 이력은 KRW만이라 통화를 들고 다니지 않는다 |
+| 통계 값 (σ · λ · spike 배수 · drift 배수) | `Double` | 계산할 때만. `Double → Long` 금액 변환은 **한 함수**(100원 반올림, 최소 100원)에서만 한다 |
+| 시각 | `Instant` (UTC, 마이크로초 절단) | fake-pg가 `approvedAt`을 마이크로초로 자르므로 보낸 값과 응답 값을 같게 한다 |
+| 간격 · 기간 | `Duration` | 일수 설정(`catchUpDays` · `windowDays` · `minSpanDays`)은 계약과 같이 `Int`로 받고 비교할 때 바꾼다 |
+| `runId` · `Idempotency-Key` | `java.util.UUID` | fake-pg 원장과 같다. v7은 `kotlin.uuid.Uuid`로 만든 뒤 바꾸고, 계약으로 낼 때 `toString()` |
+| `merchantId` · `mcc` · `cardMasked` · `country` | `String` | `mcc`는 0으로 시작할 수 있다 |
+| 카운터 · 계획 수량 · rate | `Long` · `Int` · `Int`(≥ 1) | |
+| 난수 | `kotlin.random.Random` 인자 | `RunRandom`에서만 만든다 |
+
+| 패키지 | 모델 |
+|---|---|
+| `run` | `RunSpecModel`(`toRunStartedV1()`) · `RunRandom`(`forPopulation` · `forPlan` · `forUser(index)` · `forRealtime`, SplitMix64로 스트림 분리) · `RunStatus` · `RunProgressModel`(조회용 불변 스냅샷, 실제 카운터는 service) |
+| `clock` | `SimulationClock`(`start` · `now` · `phaseAt` · `advanceTo`, 벽시계를 넘으면 거부) |
+| `persona` | `Persona` · `PersonaSpecModel`(`toSpecV1()`) · `MerchantModel` · `AmountSampler`(Box–Muller 직접 구현: Kotlin `Random`에 `nextGaussian`이 없다) · `ArrivalSampler` |
+| `user` | `UserModel` · `UserCohort` · `Channel` · `UserPopulation` · `EligibilityRule` · `ApprovalHistoryModel`(`ApprovalRecord` 목록) · `UserTrafficModel`(`nextAt` · `next(phase)` · `onApproved`) |
+| `scenario` | `InjectionModel` · `DriftModel`(`multiplierAt` · `scenarioAt`) · `InjectionPlanModel`(키 = 사용자 `index`) · `InjectionPlanner` |
+| `payment` | `PaymentModel`(`simulatedApprovedAt`은 `phase`에서 파생, `toGroundTruth(runId, txnId)`) · `IdempotencyKeys`(`UUID.nameUUIDFromBytes`, v3) |
+
+- 불변 모델은 `data class`, 상태가 바뀌는 것(`UserTrafficModel` · `ApprovalHistoryModel` · `SimulationClock`)은 상태를 `private`으로 둔 `class`다. 사용자별 상태는 작업자 하나만 만지므로 동기화하지 않는다.
+- 거래 한 건(`PaymentModel`)은 보내기 전에 전부 정한다. 재시도는 같은 객체를 다시 보내고 난수를 소비하지 않는다.
+- 검증 실패는 `require`로 던지고 web이 400으로 바꾼다 (fake-pg와 같다).
 
 ### 8.2 지키는 것 (최소한)
 - **의존 방향은 `web → service → domain`, `service → infrastructure`** 다. 거꾸로 부르지 않고, `domain`은 아무 레이어도 부르지 않는다.

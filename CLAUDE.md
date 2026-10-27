@@ -29,7 +29,7 @@
 - 웹 계층: **Spring WebFlux**. 코드는 Reactor 체인 대신 **코루틴(`suspend`)** 으로 쓴다
 - 영속성: **Exposed DSL(R2DBC)** + PostgreSQL (홈서버 공유 인스턴스, DB-per-service)
 - 메시징: **`spring-kafka`** (Reactor Kafka 미사용) · 캐시/상태: Redis(**Redisson**, Lua 미사용) + Caffeine(로컬) · APM: Pinpoint
-- 시뮬레이션: **Ktor** (`traffic-bot`, `fake-pg`) · 콘솔: **React + Vite + TypeScript** (`sim-console`, npm, Gradle 밖)
+- 시뮬레이션: **Spring Boot + 헥사고날** (`traffic-bot`, `fake-pg`, ADR-0013) · 콘솔: **React + Vite + TypeScript** (`sim-console`, npm, Gradle 밖)
 
 ## 누가 무엇을 만드는가
 
@@ -71,7 +71,7 @@
 - 메시지 key와 value는 `String`, value는 JSON envelope(`eventId`, `eventType`, `schemaVersion`, `occurredAt`, `producer`, `payload`)다.
   호환 규칙: 필드 추가만 허용한다. 삭제나 의미 변경은 `v{N+1}` 토픽으로 한다 (ADR-0007).
 - **직렬화·acks·idempotence 설정은 `config-repo/application.yml` 한 곳에만 둔다.** 서비스 yml에는 group-id만 둔다.
-  예외: Config Server에 붙지 않는 시뮬레이션 앱(fake-pg, traffic-bot)은 HOCON에 두고, JSON은 contracts의 `ContractJson`으로 맞춘다 (ADR-0002).
+  예외: Config Server에 붙지 않는 시뮬레이션 앱(fake-pg, traffic-bot)은 자기 `application.yml`에 두고, JSON은 contracts의 `ContractJson`으로 맞춘다 (ADR-0013).
 - 파티션 키: 사용자 단위 순서가 필요한 토픽은 **`userId`**.
 - **`AckMode.MANUAL`**: 처리가 완전히 끝난 뒤에만 `acknowledge()`를 부른다. auto-commit 금지.
 - 리스너 `concurrency` ≤ 파티션 수. 리스너 안에서 레코드 처리를 **별도 코루틴으로 fire-and-forget 하지 않는다** (순서와 ack가 모두 깨진다).
@@ -136,7 +136,7 @@ fds-service/
 ├─ gradle/libs.versions.toml  버전은 여기 한 곳에서만 관리
 ├─ platform/                  discovery-server · config-server · api-gateway
 ├─ services/<svc>/{domain,app}
-├─ simulation/                fake-pg · traffic-bot (Ktor) · quality-report (일회성 CLI) · sim-console (React)
+├─ simulation/                fake-pg · traffic-bot (Spring Boot, {domain,app}) · quality-report (일회성 CLI) · sim-console (React)
 ├─ libs/                      kernel · shared · contracts
 ├─ config-repo/               Config Server 백엔드 (application.yml = 공통, <svc>.yml = 포트/DB/group-id)
 ├─ infra/                     init-databases.sql · db/<svc>/V*.sql · kafka/create-topics.sh · compose.yaml(로컬 개발 + 품질 실행, SIM001 §7.5)
@@ -198,11 +198,11 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 - 포매팅은 ktlint(`ktlint_official`)가 정한다. `./gradlew spotlessApply`. 세부 규칙은 `docs/conventions/code-convention.md`.
 - **소스(`*.kt`, `*.kts`)에 주석을 쓰지 않는다.** KDoc·`TODO` 포함. 근거는 `docs/`에 적는다 (code-convention §10).
 
-## Ktor 시뮬레이션 규칙 (`simulation/*`)
+## 시뮬레이션 규칙 (`simulation/*`)
 
 - 봇은 **자기가 심은 이상 거래의 정답**을 `sim.ground-truth.recorded.v1`에 발행한다. 시나리오 이름은 F001 §9 표를 따른다.
-- **시뮬레이션 앱은 `libs/contracts`에만 의존한다. `libs/shared`를 쓰지 않는다** (바깥 시스템, ADR-0002). fake-pg의 DB는 Exposed R2DBC를 직접 쓰고 트랜잭션 헬퍼를 앱 안에 둔다. Kafka는 순수 `kafka-clients`다.
-- **시뮬레이션 앱은 헥사고날을 쓰지 않는다.** 앱당 Gradle 모듈 하나, 패키지는 **레이어 우선**으로 `domain/<feature>` · `service/<feature>` · `web/<feature>` · `infrastructure/(persistence/<feature> · kafka · client/<target>)`만 나눈다. 의존은 `web → service → domain`, `service → infrastructure` 방향, `domain`·`service`는 Ktor·Exposed·kafka-clients 타입을 쓰지 않는다. 포트·UseCase·Command/Result DTO와 DI 프레임워크는 두지 않는다 (SIM001 §8).
+- **시뮬레이션 앱도 Spring Boot(WebFlux + 코루틴) + 헥사고날이다** (ADR-0013). 모듈은 `simulation/<app>/{domain,app}`이고, 패키지 구조·네이밍은 위 "서비스 내부 구조"를 그대로 따른다 (패키지 루트 `com.gijun.fds.fakepg` · `com.gijun.fds.trafficbot`).
+- FDS 바깥 시스템이므로 Eureka/Config Server에 붙이지 않는다. 설정은 앱의 `application.yml` + env다. `libs/shared` 사용 여부, Kafka 클라이언트(spring-kafka / `kafka-clients`), 봇 HTTP 클라이언트는 **미정**이다. 구현 전에 ADR-0013에 정한다.
 - 봇의 금액 분포는 페르소나별 log-normal이다. 시나리오와 rate는 제어 API로 바꿀 수 있게 한다.
 - **`sim-console`은 봇 제어 API의 클라이언트일 뿐이다.** 상태를 갖지 않고, Kafka·fake-pg에 직접 붙지 않으며, 규칙(409 등)을 따로 판단하지 않는다. 봇에 CORS를 열지 않고 Vite 프록시 + SSH 터널로 부른다. 콘솔이 하는 일은 전부 curl로도 할 수 있어야 한다 (SIM001 §5.4).
 - 봇의 시간·난수는 seed를 줄 수 있게 만든다. 같은 seed면 같은 거래열이 나와야 품질 리포트를 재현할 수 있다.

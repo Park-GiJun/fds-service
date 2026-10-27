@@ -249,6 +249,13 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 > 2026-10-19: 결제 기록을 상태 UPDATE(`payment`)에서 **원장(append-only, `payment_ledger`)** 으로 바꾸고 fake-pg를 처음부터 다시 만든다 (SIM001 §6.1). 이전 구현(9d12baa)에서 확인한 사실(Spring 없는 Exposed R2DBC 동작, `javaUUID()`)은 유효하다.
 >
 > 2026-10-20: 두 번째 구현(306b2b0 fake-pg · 087dee8 traffic-bot)을 로컬에서 종단 검증한 뒤, 사용자가 처음부터 직접 다시 만들기로 하고 **fake-pg·traffic-bot 구현을 다시 걷어냈다.** 모듈 뼈대(빌드 파일 · 진입점 · 설정)와 `V1__payment_ledger.sql`, contracts(`GroundTruthRecordedV1` · `RunStartedV1` · `Scenario`)는 남겼다. 검증 결과는 아래 "재작성 때 참고"에 둔다.
+>
+> **2026-10-27: Spring Boot + 헥사고날로 전환했다 (ADR-0013).** fake-pg · traffic-bot의 Ktor 구현을 지우고 `simulation/<app>/{domain,app}` 골격(진입점 · `application.yml` 포트 · 헥사고날 패키지 `.gitkeep`)만 남겼다. 아래 `[x]` 항목은 Ktor 구현의 기록이며 지금 코드는 없다(git 히스토리 `c3cd0cd` 이전). `V1__payment_ledger.sql`과 contracts는 그대로다.
+
+- [ ] ADR-0013 미정 항목 결정: `libs/shared` 사용 여부, Kafka 클라이언트(spring-kafka / `kafka-clients`), 봇 HTTP 클라이언트
+- [ ] fake-pg 재구현 (Spring Boot + 헥사고날, SIM001 §2.4 · §6 동작 설계는 유효)
+- [ ] traffic-bot 재구현 (SIM001 §2~§5)
+- [ ] 쓰지 않게 된 `fds.ktor-app` 플러그인 · 버전 카탈로그의 Ktor 항목 정리
 
 - [x] 모듈 `simulation/fake-pg` (`fds.ktor-app`), 패키지 루트 `com.gijun.fds.fakepg`. 빌드 의존성(Exposed R2DBC · kafka-clients · embedded-postgres)만 잡힌 상태
 - [ ] **DB**: Exposed R2DBC를 직접 쓴다 (r2dbc-pool, 재시도 1회, 기동 시 메타데이터 warm-up). 트랜잭션 헬퍼는 fake-pg 안에 작게 둔다 (shared의 `TransactionPort`를 쓰지 않는다). 접속 정보는 env `FAKEPG_DB`, `DB_USERNAME`, `DB_PASSWORD`. `java.util.UUID` 컬럼은 Exposed 1.x에서 `javaUUID()`
@@ -280,9 +287,6 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
   - [x] (2026-10-26) SIM001 결정: `REALTIME`은 `tps`가 거래 수를 정하고 사용자는 균등 무작위, 금액은 페르소나 분포(§2.2). `GET /api/sim/runs/current` 추가(§5.1 · §5.4). 503 · timeout은 같은 키로 재시도하고, 재시도를 다 쓰거나 400 · 422면 실행을 `FAILED`로 끝낸다(§5.1)
   - [x] (2026-10-26) domain 모델 · 타입 확정(SIM001 §8.1), 대상 배정 · `LEGIT_BIG_PURCHASE` 금액 · 채널 · 국가 · 카드 결정(§3.1 · §4.1), `RunStartedV1`에 `newUserPercent` · `eligibility` 추가(§5.3, 미발행 v1 직접 수정)
   - [ ] 다음: `domain`(clock · persona · `RunRandom` · `IdempotencyKeys`) → `web/run` 제어 API → `service/traffic`
-    - [x] (2026-10-26) `domain/run/RunRandom`(SplitMix64로 seed · 스트림 태그 · index를 섞어 `forPopulation` · `forPlan` · `forUser(index)` · `forRealtime` 분리) · `domain/clock/SimulationClock`(`start(wallClock, catchUpDays)`, 마이크로초 절단, `advanceTo`는 뒤로 가지 않고 벽시계 초과 거부, `phaseAt`은 `T0` 기준) · `domain/payment/IdempotencyKeys`(`(seed, runId, userId, 순번)` → v3 UUID). Kotest 16개 통과
-    - [x] (2026-10-26) `CATCH_UP` 경계를 `T0`로 고정해 SIM001 §2.2 · §2.3 · §2.6 · §4.1에 반영 (현재 `SimulationClock`과 일치, 코드 변경 없음). `SUBSCRIBER` 파라미터(사용자당 고정 금액 하나 `[9_900, 14_900, 17_000]`, `medianKrw = 0` · `sigma = 0.0` · `dailyRate = 0.2`, 기대 결과 알림 0건)를 §3.1에 확정
-    - [ ] 남은 domain: `persona` · `user` · `scenario` · `run`(`RunSpecModel` · `RunStatus` · `RunProgressModel`) · `payment/PaymentModel`
 - [ ] `simulation/sim-console` (SIM001 §5.4, ADR-0002 개정 2026-10-20): React + Vite + TypeScript, 봇 제어 API 클라이언트. **봇 제어 API가 먼저 있어야 한다.** 순서는 fake-pg 마무리 → 봇 제어 API → 콘솔. 스캐폴드할 때 `.gitignore`에 `node_modules`·`dist`를 넣는다
 
 **재작성 때 참고: 두 번째 구현의 로컬 검증 결과 (2026-10-20)**

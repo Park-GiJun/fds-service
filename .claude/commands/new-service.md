@@ -10,7 +10,7 @@ FDS 컨벤션(`docs/architecture/overview.md`, ADR 0003·0006·0007·0008)에 �
 하나를 **도메인 코드 없이 골격만** 만든다. 서비스는 **다른 서비스의 상태를 Kafka 이벤트로만 바꾸고**,
 동기 호출은 조회에만 쓴다(OpenFeign 미사용, `@HttpExchange`).
 
-> Ktor 앱(`simulation/*`)과 플랫폼 앱(`platform/*`)은 이 커맨드의 대상이 아니다.
+> 시뮬레이션 앱(`simulation/*`, FDS 바깥이라 Eureka·Config 규칙이 다르다, ADR-0013)과 플랫폼 앱(`platform/*`)은 이 커맨드의 대상이 아니다.
 
 ## 입력
 

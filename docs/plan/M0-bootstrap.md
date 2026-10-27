@@ -14,7 +14,7 @@
 - [ ] `hello-service`가 Config Server에서 값을 읽고, Bus refresh로 재시작 없이 값이 바뀐다.
 - [ ] Pinpoint UI에서 `gateway → hello-service` HTTP trace와 `producer → consumer` Kafka trace가 보인다 (또는 ADR-0001을 개정했다).
 - [ ] §6 스파이크 S1~S7의 결과가 이 문서 §8에 기록되어 있고, 영향받는 ADR이 갱신되어 있다.
-- [ ] 스파이크용 코드(`hello-service` 등)는 삭제했거나 `spike/`로 격리해서 M1 코드와 섞이지 않는다.
+- [x] 스파이크용 코드(`hello-service` 등)는 삭제했거나 `spike/`로 격리해서 M1 코드와 섞이지 않는다. (2026-10-27) S3 스파이크 모듈 `spike/kafka-listener`를 지웠다. 결과는 §8과 ADR-0009에 남아 있고 코드는 git 히스토리에 있다
 - [x] **fake-pg (§10)**: curl 결제 요청 → `payment.transaction.authorized.v1`에 이벤트가 쌓이고, 같은 `Idempotency-Key`로 다시 보내면 같은 `txnId`가 돌아온다. 이벤트 JSON이 contracts 스냅샷과 같다.
 
 ## 진행 순서

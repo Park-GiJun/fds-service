@@ -257,6 +257,14 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [ ] traffic-bot 재구현 (SIM001 §2~§5)
 - [ ] 쓰지 않게 된 `fds.ktor-app` 플러그인 · 버전 카탈로그의 Ktor 항목 정리
 
+**종단 확인 순서 (2026-10-27, 사용자 결정).** 단계마다 앞 단계가 실제로 동작하는 것을 본 뒤 넘어간다. 봇 제어의 첫 클라이언트는 Discord다 (SIM001 §5.5)
+- [x] 0. (2026-10-27) Discord 어댑터 위치 · 라이브러리 · 명령 형식 결정: traffic-bot `inbound/discord`, JDA, 슬래시 명령 (ADR-0013, SIM001 §5.5)
+- [ ] 1. Discord 명령 → traffic-bot이 받아 로그를 찍는다
+- [ ] 2. traffic-bot → fake-pg 승인 1건 (`Idempotency-Key`, 발행 ack 후 200, 토픽에 레코드 1건)
+- [ ] 3. Discord로 실행 시작(run) → 봇이 거래열을 fake-pg에 보낸다 (SIM001 §5.1)
+- [ ] 4. 이상 거래 → detection 평가 → `fds.alert.raised.v1` → alert-service 알림 수신. detection · alert 구현이 먼저 있어야 하고, 알림 adapter(Discord 등)는 F001 미결 #1에서 정한다
+- [ ] 5. `sim-console` 추가 (SIM001 §5.4)
+
 - [x] 모듈 `simulation/fake-pg` (`fds.ktor-app`), 패키지 루트 `com.gijun.fds.fakepg`. 빌드 의존성(Exposed R2DBC · kafka-clients · embedded-postgres)만 잡힌 상태
 - [ ] **DB**: Exposed R2DBC를 직접 쓴다 (r2dbc-pool, 재시도 1회, 기동 시 메타데이터 warm-up). 트랜잭션 헬퍼는 fake-pg 안에 작게 둔다 (shared의 `TransactionPort`를 쓰지 않는다). 접속 정보는 env `FAKEPG_DB`, `DB_USERNAME`, `DB_PASSWORD`. `java.util.UUID` 컬럼은 Exposed 1.x에서 `javaUUID()`
   - [x] (2026-10-25) `PaymentLedgerRepository`: `findEntries(idempotencyKey)`(추가 순서대로)와 `append(entry)`. 트랜잭션은 열지 않는다. 동시 요청이 겹쳐 UNIQUE 3종에 걸리면 `DuplicateLedgerEntryException(constraintName)`을 던지고, 받은 쪽은 새 트랜잭션에서 다시 읽는다. 제약 판별은 main `infrastructure/persistence/ConstraintViolations`(shared 와 같은 방식)로 옮겼다
@@ -287,7 +295,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
   - [x] (2026-10-26) SIM001 결정: `REALTIME`은 `tps`가 거래 수를 정하고 사용자는 균등 무작위, 금액은 페르소나 분포(§2.2). `GET /api/sim/runs/current` 추가(§5.1 · §5.4). 503 · timeout은 같은 키로 재시도하고, 재시도를 다 쓰거나 400 · 422면 실행을 `FAILED`로 끝낸다(§5.1)
   - [x] (2026-10-26) domain 모델 · 타입 확정(SIM001 §8.1), 대상 배정 · `LEGIT_BIG_PURCHASE` 금액 · 채널 · 국가 · 카드 결정(§3.1 · §4.1), `RunStartedV1`에 `newUserPercent` · `eligibility` 추가(§5.3, 미발행 v1 직접 수정)
   - [ ] 다음: `domain`(clock · persona · `RunRandom` · `IdempotencyKeys`) → `web/run` 제어 API → `service/traffic`
-- [ ] `simulation/sim-console` (SIM001 §5.4, ADR-0002 개정 2026-10-20): React + Vite + TypeScript, 봇 제어 API 클라이언트. **봇 제어 API가 먼저 있어야 한다.** 순서는 fake-pg 마무리 → 봇 제어 API → 콘솔. 스캐폴드할 때 `.gitignore`에 `node_modules`·`dist`를 넣는다
+- [ ] `simulation/sim-console` (SIM001 §5.4, ADR-0002 개정 2026-10-20): React + Vite + TypeScript, 봇 제어 API 클라이언트. **봇 제어 API가 먼저 있어야 한다.** 순서는 fake-pg 마무리 → 봇 제어 API → Discord 제어(SIM001 §5.5) → 콘솔 (2026-10-27). 스캐폴드할 때 `.gitignore`에 `node_modules`·`dist`를 넣는다
 
 **재작성 때 참고: 두 번째 구현의 로컬 검증 결과 (2026-10-20)**
 

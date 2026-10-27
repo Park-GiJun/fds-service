@@ -17,7 +17,8 @@
 
 ```mermaid
 flowchart LR
-  CON["sim-console<br/>(React, 사용자 PC)"]
+  DSC["Discord<br/>(봇 제어 명령, 첫 클라이언트)"]
+  CON["sim-console<br/>(React, 사용자 PC, Discord 다음)"]
 
   subgraph SIM["시뮬레이션 영역 (MSA 외부 시스템 역할, Spring Boot)"]
     BOT["traffic-bot<br/>코루틴 + 스케줄러"]
@@ -42,6 +43,7 @@ flowchart LR
     PP["Pinpoint"]
   end
 
+  DSC -- "제어 명령 (봇이 여는 연결)" --> BOT
   CON -- "제어 API (SSH 터널)" --> BOT
   BOT -- "HTTP 결제 요청" --> PG
   BOT -. "sim.ground-truth.recorded.v1" .-> K
@@ -177,7 +179,7 @@ fds-service/
 | 마일스톤 | 내용 | 완료 기준 |
 |---|---|---|
 | M0 | 저장소 골격, build-logic, version catalog, **fake-pg(결제 승인 · 이벤트 발행, M1에서 앞당김)**, config/eureka 기동, Pinpoint agent 연동 확인 | curl 결제 → 승인 이벤트가 토픽에 쌓임. 빈 서비스들이 Eureka에 등록되고 Config를 읽고, Pinpoint에 trace가 보임 |
-| M1 | traffic-bot · 제어 API · sim-console ([SIM001](../design/SIM001-traffic-simulation.md)) | 봇이 90일 따라잡기 후 실시간으로 전환하며 `payment.transaction.authorized.v1`이 쌓임. 같은 seed면 같은 거래열 |
+| M1 | traffic-bot · 제어 API · Discord 제어 → sim-console ([SIM001](../design/SIM001-traffic-simulation.md)) | 봇이 90일 따라잡기 후 실시간으로 전환하며 `payment.transaction.authorized.v1`이 쌓임. 같은 seed면 같은 거래열 |
 | M2 | detection-service: 프로필 + R-AMT-001 | 주입한 SPIKE 시나리오가 `fds.alert.raised.v1`로 나옴 |
 | M3 | alert-service: 케이스 저장 + 중복 억제 + NotificationPort(Logging adapter) | 알림 1건 = 케이스 1건 (재처리해도 중복 없음) |
 | M4 | R-AMT-002(robust z), cold-start, 품질 리포트 | 시나리오별 precision/recall 리포트 |

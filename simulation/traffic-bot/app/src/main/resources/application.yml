@@ -1,0 +1,6 @@
+spring:
+  application:
+    name: traffic-bot
+
+server:
+  port: 19322

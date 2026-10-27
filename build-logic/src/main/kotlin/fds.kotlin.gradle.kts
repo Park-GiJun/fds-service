@@ -7,7 +7,8 @@ plugins {
 
 group = when {
     path.startsWith(":services:") -> "com.gijun.fds." + path.split(":")[2].removeSuffix("-service").replace("-", "")
-    path.startsWith(":simulation:") || path.startsWith(":platform:") -> "com.gijun.fds." + name.replace("-", "")
+    path.startsWith(":simulation:") -> "com.gijun.fds." + path.split(":")[2].replace("-", "")
+    path.startsWith(":platform:") -> "com.gijun.fds." + name.replace("-", "")
     else -> "com.gijun.fds"
 }
 version = "0.0.1-SNAPSHOT"

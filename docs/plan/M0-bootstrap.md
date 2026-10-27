@@ -101,6 +101,7 @@ lab-server 값을 출발점으로 쓰고, **최신 patch를 확인해서 고정�
 | ktlint | - | 최신 | **1.8.0** | Spotless에서 지정 |
 | kotlin-logging | - | 최신 | **8.0.4** | `io.github.oshai:kotlin-logging-jvm` |
 | Pinpoint agent | - | collector와 같은 버전 | **3.1.1** | collector 3.1.1 (ADR-0008) |
+| JDA (traffic-bot) | - | 최신 | **6.7.0** | (2026-10-27) Discord 제어 클라이언트 (SIM001 §5.5). 2026-09-20 릴리스. 음성 미사용이라 `club.minnced:opus-java`를 제외한다 |
 
 > 조사일 2026-10-18. 출처: Maven Central 메타데이터, `spring-boot-dependencies:4.1.1` BOM, start.spring.io 호환표, Kotlin 공식 KGP–Gradle 호환표.
 > Kotlin 호환 확인: Ktor 3.6.0(stdlib 2.3.21 요구), Kotest 6.2.6·MockK 1.14.11(2.2.21 이상), Exposed 1.5.x(2.3 라인)이 모두 Kotlin 2.3.21과 맞는다.

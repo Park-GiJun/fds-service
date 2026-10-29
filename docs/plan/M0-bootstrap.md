@@ -1,6 +1,6 @@
 # M0. 저장소 골격 · 플랫폼 기동 · 기술 리스크 제거
 
-> 상태: Ready · 작성: 2026-10-16 · 관련: [overview §9](../architecture/overview.md#9-로드맵), ADR 0001 · 0003 · 0006 · 0007 · 0008 · 0009
+> 상태: Ready · 작성: 2026-10-16 · 관련: [overview §9](../architecture/overview.md#9-로드맵), ADR 0001 · 0003 · 0006 · 0007 · 0008 · 0009 · 0014
 
 ## 목표
 
@@ -10,7 +10,7 @@
 ## 완료 기준 (DoD)
 
 - [ ] `./gradlew build`가 전체 모듈에서 통과한다 (빈 모듈 포함, Konsist 테스트 포함).
-- [ ] 홈서버에서 `discovery-server`, `config-server`, `api-gateway`, `hello-service`(스파이크용)가 떠 있고, 세 앱이 Eureka에 등록되어 있다.
+- [ ] 홈서버에서 `config-server`, `api-gateway`, `hello-service`(스파이크용)가 떠 있고, gateway가 고정 URL(`fds.services.<svc>.url`)로 hello-service에 라우팅한다. (2026-10-29) Eureka는 ADR-0014로 없앴다.
 - [ ] `hello-service`가 Config Server에서 값을 읽고, Bus refresh로 재시작 없이 값이 바뀐다.
 - [ ] Pinpoint UI에서 `gateway → hello-service` HTTP trace와 `producer → consumer` Kafka trace가 보인다 (또는 ADR-0001을 개정했다).
 - [ ] §6 스파이크 S1~S7의 결과가 이 문서 §8에 기록되어 있고, 영향받는 ADR이 갱신되어 있다.
@@ -117,14 +117,14 @@ lab-server 값을 출발점으로 쓰고, **최신 patch를 확인해서 고정�
 - [x] `build-logic/` convention plugins (version catalog는 `FdsCatalog.kt`로 이름 조회)
   - [x] `fds.kotlin`: toolchain 25, `-Xjsr305=strict`, JUnit Platform, **Spotless + ktlint(`ktlint_official`)**, `check` → `spotlessCheck`. group을 경로에서 계산 (naming §3)
   - [x] `fds.spring-service`: Boot + dependency-management + Spring Cloud BOM + coroutines override + actuator · kotlin-logging. bootJar 이름 = 모듈 이름
-    - **Eureka/Config client와 웹 스택은 모듈 build에서 고른다.** discovery-server(Eureka 서버, servlet)는 client도 webflux도 쓰지 않기 때문이다
+    - **Config client와 웹 스택은 모듈 build에서 고른다.** (2026-10-29) Eureka client는 ADR-0014로 모든 모듈에서 뺐다
   - [x] `fds.domain`: 순수 Kotlin. Spring·Exposed·Kafka·Jackson이 **컴파일 클래스패스**에 들어오면 빌드 실패 (실제로 넣어 보고 실패하는 것을 확인)
   - [x] `fds.ktor-app`: Ktor server(Netty) + `ktor-serialization-jackson3` + logback, application plugin. client는 traffic-bot build에서 추가
   - [x] `fds.testing`: Kotest(+ kotest-property), MockK, Konsist. `kotest-extensions-spring`은 `fds.spring-service`에서 추가
 - [x] 루트 `.editorconfig` (내용은 `docs/conventions/code-convention.md` §1)
 - [x] 빈 모듈 생성: `build.gradle.kts` + 진입점(`@SpringBootApplication` / Ktor `main`) + 헥사고날 패키지 디렉터리(`.gitkeep`). `simulation/quality-report`는 M4에서 추가
   ```
-  platform/{discovery-server, config-server, api-gateway}
+  platform/{config-server, api-gateway}        (discovery-server는 2026-10-29 삭제, ADR-0014)
   services/{detection-service, alert-service}/{domain, app}
   simulation/{fake-pg, traffic-bot}
   libs/{kernel, shared, contracts}
@@ -169,15 +169,17 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [x] **`ContractJson`**: Jackson 3 매퍼 설정 하나 (`Instant`는 ISO-8601 문자열, 모르는 필드 무시, enum은 이름). FDS 서비스와 시뮬레이션 앱이 모두 이것으로 직렬화한다 (ADR-0007). contracts는 Jackson만 의존하고 Spring·Kafka·R2DBC는 의존하지 않는다
 - [ ] Spring/Kafka 의존이 없는지 Konsist로 확인
 
-## 5. platform 3종
+## 5. platform 2종
+
+> (2026-10-29) `discovery-server`(Eureka)를 지웠다 (ADR-0014). 서비스 주소는 고정 URL이다.
 
 | 앱 | 포트 | 체크 |
 |---|---|---|
-| `discovery-server` | 19300 | [ ] self-preservation 설정 검토(단일 노드) · [ ] 대시보드 접근 |
-| `config-server` | 19301 | [ ] git backend → 이 저장소 `config-repo/` (`search-paths`) · [ ] 시크릿은 `${ENV_NAME}` 자리표시자로만 (`{cipher}` 미사용, ADR-0008) · [ ] Eureka 등록 |
-| `api-gateway` | 19302 | [ ] Spring Cloud Gateway **Server WebFlux** · [ ] `lb://` 라우트 1개(hello-service) · [ ] 운영자 인증은 M3 이후 (지금은 내부망에서만 노출) |
+| `config-server` | 19301 | [ ] git backend → 이 저장소 `config-repo/` (`search-paths`) · [ ] 시크릿은 `${ENV_NAME}` 자리표시자로만 (`{cipher}` 미사용, ADR-0008) |
+| `api-gateway` | 19302 | [ ] Spring Cloud Gateway **Server WebFlux** · [ ] 라우트 1개(hello-service), `uri: ${fds.services.<svc>.url}` (`lb://` 미사용) · [ ] 운영자 인증은 M3 이후 (지금은 내부망에서만 노출) |
 
-- [ ] `config-repo/application.yml` (공통): Eureka `defaultZone`, Kafka 직렬화/acks/idempotence, Redis, actuator 노출 범위, Bus
+- [ ] `config-repo/application.yml` (공통): 서비스 주소 `fds.services.<svc>.url`(배포값 `http://fds-<module>:<port>`), Kafka 직렬화/acks/idempotence, Redis, actuator 노출 범위, Bus
+- [ ] `config-repo/application-local.yml`: IDE 실행용으로 `fds.services.<svc>.url`을 `http://localhost:<port>`로 덮는다
   - Bus 토픽은 기본값 `springCloudBus`를 쓰지 않는다 (토픽 접두어 규칙 위반 + 자동 생성). `spring.cloud.bus.destination=fds.platform.bus`로 두고 `create-topics.sh`에서 만든다 (naming §5)
 - [ ] 서비스별 yml에는 **포트 / DB / group-id만** 둔다
 
@@ -192,7 +194,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 | **S3** | spring-kafka **`suspend` 리스너** + MANUAL ack | ① 2파티션 × 키 100개 × 각 50건 → **키별 순서 100% 유지** ② 처리 중 프로세스를 kill하면 미ack 레코드만 재수신 ③ `asyncAcks` 동작 확인 | 리스너 안 `runBlocking` 경계 방식으로 전환 (ADR-0009에 기록) |
 | **S4** | Config Server + Bus(Kafka) refresh | `config-repo`에서 `fds.rules.amount.k` 값 변경 → `busrefresh` → `@ConfigurationProperties` 값이 재시작 없이 바뀐다 | 재기동 방식으로 운영 (룰 hot-reload는 M5에서 다른 방식으로) |
 | **S5** | Kafka trace 전파 | producer와 consumer가 Pinpoint에서 한 trace로 이어진다 | `txnId` MDC 상관관계 로그만으로 운영 (overview §7) |
-| **S6** | N100 메모리 실측 | platform 3종 + hello-service 기동 후 RSS 측정, `mem_limit` 초안 확정 | ADR-0008 리스크 대응 (Gateway를 M3로 미루는 등) |
+| **S6** | N100 메모리 실측 | platform 2종 + hello-service 기동 후 RSS 측정, `mem_limit` 초안 확정 | ADR-0008 리스크 대응 (Gateway를 M3로 미루는 등) |
 | **S7** | Redisson + Boot 4.1 + 코루틴 | ① `RBatch(IN_MEMORY_ATOMIC)`: EXEC 전 연결이 끊기면 아무것도 반영되지 않는다 / 명령 하나가 오류를 내면 나머지가 어떻게 되는지 기록 / 같은 배치를 두 번 보내도 결과가 같다 / `removeRangeByRank(0, -501)`이 500개 이하에서 아무것도 지우지 않는다 (ADR-0011) ② async API를 `await()`로 써도 이벤트 루프 블로킹 경고가 없다 ③ 사용자 1만 명 프로필 갱신 p99 측정 | ADR-0010 재검토 (예: 키 하나에 직렬화한 프로필을 `RBucket`으로 통째로 저장) |
 
 > S3은 F001의 정합성(ADR-0005: userId 직렬 처리, F001 §8: 처리 후 ack)이 그대로 기대는 부분이다. **가장 꼼꼼하게** 본다.

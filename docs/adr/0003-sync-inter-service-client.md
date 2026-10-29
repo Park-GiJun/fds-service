@@ -11,7 +11,7 @@
 1. **OpenFeign은 쓰지 않는다.**
 2. **다른 서비스의 상태를 바꾸는 일은 Kafka 메시지로만 한다.** 다른 서비스에 HTTP POST/PATCH/DELETE를 보내는 코드는 리뷰에서 반려한다.
 3. 동기 호출은 **조회**에만 쓰고, `@HttpExchange` 인터페이스(`suspend fun`)로 선언한다.
-   - 대상 주소는 Eureka 서비스 ID로 찾는다: `@LoadBalanced WebClient.Builder` + `http://alert-service` 형태.
+   - ~~대상 주소는 Eureka 서비스 ID로 찾는다: `@LoadBalanced WebClient.Builder` + `http://alert-service` 형태.~~ (2026-10-29 개정, [ADR-0014](0014-no-service-discovery.md)) 대상 주소는 설정 `fds.services.<svc>.url`로 받고, `@LoadBalanced` 없이 `WebClient.Builder.baseUrl(...)`로 만든다.
    - 클라이언트 인터페이스는 `adapter/outbound/client/`에만 두고, application 계층은 port로만 본다.
    - timeout은 반드시 명시한다. 기본값에 기대지 않는다.
 

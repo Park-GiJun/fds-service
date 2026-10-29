@@ -4,7 +4,7 @@
 |---|---|---|
 | [0001](0001-baseline-stack.md) | 기본 스택: Kotlin 2.3 + Spring Boot 4.1 + Spring Cloud 2025.1, JDK 25 | Accepted |
 | [0002](0002-ktor-for-simulation.md) | Ktor는 시뮬레이션 영역(traffic-bot, fake-pg)에만 사용. 콘솔은 React SPA (2026-10-20 개정) | Superseded by 0013 (콘솔 개정은 유효) |
-| [0003](0003-sync-inter-service-client.md) | OpenFeign 미사용. 쓰기는 Kafka, 읽기만 HTTP Interface | Accepted |
+| [0003](0003-sync-inter-service-client.md) | OpenFeign 미사용. 쓰기는 Kafka, 읽기만 HTTP Interface | Accepted (주소 찾기는 0014로 개정) |
 | [0004](0004-async-post-auth-detection.md) | Phase 1은 승인 후 비동기 탐지 | Accepted |
 | [0005](0005-profile-ownership.md) | 지출 프로필은 detection-service가 소유하고 userId 파티션으로 직렬 처리 | Accepted |
 | [0006](0006-persistence-exposed-r2dbc.md) | 영속성: Exposed DSL(R2DBC), lab-server 패턴 승계 | Accepted |
@@ -15,5 +15,6 @@
 | [0011](0011-commutative-profile-update.md) | 지출 프로필 갱신은 snapshot 비의존 멱등 명령으로만 (레이블 반영 경로 동시성, pending 정본은 evaluation) | Accepted |
 | [0012](0012-rule-set-version.md) | 룰셋 버전은 사람이 올리고 대장(`rule_set`)이 해시로 검증 | Accepted |
 | [0013](0013-spring-hexagonal-for-simulation.md) | 시뮬레이션 앱(fake-pg, traffic-bot)도 Spring Boot + 헥사고날, FDS 바깥 경계는 유지 | Accepted |
+| [0014](0014-no-service-discovery.md) | 서비스 디스커버리(Eureka) 미사용, 서비스 주소는 고정 URL(`fds.services.<svc>.url`) | Accepted |
 
 템플릿: 맥락 → 결정 → 대안 → 결과(트레이드오프)

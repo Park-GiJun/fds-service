@@ -33,7 +33,6 @@ flowchart LR
 
   subgraph PLAT["플랫폼"]
     CFG["config-server"]
-    EUR["discovery-server<br/>(Eureka)"]
   end
 
   subgraph HOME["홈서버 인프라"]
@@ -62,10 +61,9 @@ flowchart LR
 
 ## 3. 서비스 목록
 
-| 서비스 | 스택 | 책임 | 데이터 소유 | Eureka 등록 |
+| 서비스 | 스택 | 책임 | 데이터 소유 | Config Server |
 |---|---|---|---|---|
-| `config-server` | Spring Cloud Config | 설정 중앙화, 룰 임계값 배포 | config repo (git) | O |
-| `discovery-server` | Spring Cloud Netflix Eureka | 서비스 디스커버리 | - | - |
+| `config-server` | Spring Cloud Config | 설정 중앙화, 룰 임계값 배포 | config repo (git) | - |
 | `api-gateway` | Spring Cloud Gateway (WebFlux) | 운영자 API 진입점, 라우팅 | - | O |
 | `detection-service` | Spring Boot WebFlux + Coroutines | 거래 평가, **사용자 지출 프로필 소유**, 평가 이력 기록 | Redis(profile), PG `fds_detection` | O |
 | `alert-service` | Spring Boot WebFlux + Coroutines | 알림 케이스 저장, 중복 억제, 발송, 운영자 피드백 | PG `fds_alert` | O |
@@ -73,9 +71,11 @@ flowchart LR
 | `traffic-bot` | Spring Boot WebFlux + Coroutines (헥사고날, ADR-0013) | 가상 사용자·거래 생성, 이상 시나리오 주입, 정답 발행 | 메모리 (DB 없음) | X |
 | `sim-console` | React + Vite + TypeScript | 봇 제어 화면. 봇 제어 API의 클라이언트일 뿐이고 사용자 PC에서 띄운다 ([SIM001 §5.4](../design/SIM001-traffic-simulation.md)) | 없음 | X (홈서버에 배포하지 않음) |
 
+서비스 디스커버리(Eureka)는 쓰지 않는다. 서비스 주소는 설정 `fds.services.<svc>.url`(compose 서비스 이름 + 포트)로 준다 ([ADR-0014](../adr/0014-no-service-discovery.md), 2026-10-29).
+
 **경계 원칙**
 - `fake-pg`와 `traffic-bot`은 "FDS 바깥 세상"이다. FDS 서비스는 이 둘을 HTTP로 호출하지 않고, Kafka 이벤트로만 받는다.
-- **다른 서비스의 상태 변경은 Kafka로만 한다. 동기 HTTP는 조회에만 쓴다** ([ADR-0003](../adr/0003-sync-inter-service-client.md)). OpenFeign은 쓰지 않고, 조회가 필요하면 `@HttpExchange` + Eureka(`@LoadBalanced WebClient`)로 한다.
+- **다른 서비스의 상태 변경은 Kafka로만 한다. 동기 HTTP는 조회에만 쓴다** ([ADR-0003](../adr/0003-sync-inter-service-client.md)). OpenFeign은 쓰지 않고, 조회가 필요하면 `@HttpExchange` + 고정 URL `WebClient`(`fds.services.<svc>.url`, [ADR-0014](../adr/0014-no-service-discovery.md))로 한다.
 - Phase 1에는 서비스 간 동기 호출이 아예 없다. 알림에 필요한 컨텍스트(baseline snapshot)는 이벤트에 담아 보낸다.
 - Database per service: 홈서버 PostgreSQL 하나에 **DB(또는 schema)와 계정을 서비스별로 나눈다**. 다른 서비스의 테이블은 읽지 않는다.
 
@@ -91,9 +91,9 @@ flowchart LR
 | 영속성 | **Exposed 1.5.x DSL** (`exposed-r2dbc`) | `TransactionPort`, 수동 SQL 마이그레이션. [ADR-0006](../adr/0006-persistence-exposed-r2dbc.md) |
 | Kafka | `spring-kafka` (Reactor Kafka 미사용, lab-server와 동일) | 수동 ack, concurrency ≤ 파티션 수, 키 `userId`, String + JSON. [ADR-0007](../adr/0007-event-schema-format.md), [ADR-0009](../adr/0009-kafka-client.md) |
 | 캐시/상태 | Redis: **Redisson** / 로컬: **Caffeine** | 프로필 저장소. Lua 미사용, `RBatch` 원자 모드로 갱신. Caffeine은 읽기 위주 데이터만. [ADR-0010](../adr/0010-redis-client.md) |
-| 시뮬레이터 | Spring Boot 4.1 WebFlux + 헥사고날 (Eureka/Config 미연결) | [ADR-0013](../adr/0013-spring-hexagonal-for-simulation.md) (2026-10-27, ADR-0002의 Ktor 결정을 대체) |
+| 시뮬레이터 | Spring Boot 4.1 WebFlux + 헥사고날 (Config 미연결) | [ADR-0013](../adr/0013-spring-hexagonal-for-simulation.md) (2026-10-27, ADR-0002의 Ktor 결정을 대체) |
 | 시뮬레이션 콘솔 | React + Vite + TypeScript (npm, Gradle 밖) | 봇 제어 API 클라이언트. [ADR-0002 개정](../adr/0002-ktor-for-simulation.md) |
-| 디스커버리/설정 | Eureka, Config Server (+ Spring Cloud Bus over Kafka로 refresh) | N100 메모리 예산 주의. [ADR-0008](../adr/0008-homeserver-infra.md) |
+| 디스커버리/설정 | Config Server (+ Spring Cloud Bus over Kafka로 refresh). **디스커버리 없음**: 고정 URL `fds.services.<svc>.url` | N100 메모리 예산 주의. [ADR-0008](../adr/0008-homeserver-infra.md), [ADR-0014](../adr/0014-no-service-discovery.md) |
 | APM | Pinpoint (홈서버에 기동되어 있음, **FDS가 첫 연동**) | Ktor 구간 trace는 일부 끊길 수 있음 (§7) |
 | 테스트 | Kotest(+ property) / MockK, embedded-postgres, Testcontainers(Redis/Kafka), Konsist | JUnit Platform 위에서 실행. [컨벤션 §9](../conventions/code-convention.md) |
 | 포매팅 | ktlint (`ktlint_official`, Spotless) + `.editorconfig` | [컨벤션 §1](../conventions/code-convention.md) |
@@ -135,7 +135,7 @@ services/detection-service/
 fds-service/
 ├── build-logic/                 # convention plugins (kotlin, spring-service, domain, ktor-app, testing)
 ├── gradle/libs.versions.toml    # version catalog
-├── platform/{config-server, discovery-server, api-gateway}
+├── platform/{config-server, api-gateway}
 ├── services/{detection-service, alert-service}/{domain, app}
 ├── simulation/{fake-pg, traffic-bot, quality-report, sim-console}   # quality-report: 일회성 CLI (상주 서비스 아님) / sim-console: React, npm (Gradle 밖)
 ├── libs/{kernel, shared, contracts}   # kernel: 예외 카테고리(순수) / shared: 기술 공통(TransactionPort …) / contracts: 토픽·페이로드·공유 값 타입
@@ -178,7 +178,7 @@ fds-service/
 
 | 마일스톤 | 내용 | 완료 기준 |
 |---|---|---|
-| M0 | 저장소 골격, build-logic, version catalog, **fake-pg(결제 승인 · 이벤트 발행, M1에서 앞당김)**, config/eureka 기동, Pinpoint agent 연동 확인 | curl 결제 → 승인 이벤트가 토픽에 쌓임. 빈 서비스들이 Eureka에 등록되고 Config를 읽고, Pinpoint에 trace가 보임 |
+| M0 | 저장소 골격, build-logic, version catalog, **fake-pg(결제 승인 · 이벤트 발행, M1에서 앞당김)**, config/gateway 기동, Pinpoint agent 연동 확인 | curl 결제 → 승인 이벤트가 토픽에 쌓임. 빈 서비스들이 Config를 읽고 gateway가 고정 URL로 라우팅하고, Pinpoint에 trace가 보임 |
 | M1 | traffic-bot · 제어 API · Discord 제어 → sim-console ([SIM001](../design/SIM001-traffic-simulation.md)) | 봇이 90일 따라잡기 후 실시간으로 전환하며 `payment.transaction.authorized.v1`이 쌓임. 같은 seed면 같은 거래열 |
 | M2 | detection-service: 프로필 + R-AMT-001 | 주입한 SPIKE 시나리오가 `fds.alert.raised.v1`로 나옴 |
 | M3 | alert-service: 케이스 저장 + 중복 억제 + NotificationPort(Logging adapter) | 알림 1건 = 케이스 1건 (재처리해도 중복 없음) |

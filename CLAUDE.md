@@ -25,7 +25,7 @@
 컨벤션과 인프라는 sibling 프로젝트 **`../lab-server`** 를 승계한다. 이 파일에 없는 코드 규칙은 lab-server `CLAUDE.md`를 따르되,
 **도메인 지식(게임 규칙, SAGA 흐름)은 가져오지 않는다.**
 
-- Kotlin 2.3 / JDK 25 / Spring Boot 4.1 / Spring Cloud 2025.1 (Eureka, Config, Gateway)
+- Kotlin 2.3 / JDK 25 / Spring Boot 4.1 / Spring Cloud 2025.1 (Config, Gateway. **Eureka는 쓰지 않는다**, ADR-0014)
 - 웹 계층: **Spring WebFlux**. 코드는 Reactor 체인 대신 **코루틴(`suspend`)** 으로 쓴다
 - 영속성: **Exposed DSL(R2DBC)** + PostgreSQL (홈서버 공유 인스턴스, DB-per-service)
 - 메시징: **`spring-kafka`** (Reactor Kafka 미사용) · 캐시/상태: Redis(**Redisson**, Lua 미사용) + Caffeine(로컬) · APM: Pinpoint
@@ -47,7 +47,7 @@
 >
 > - 다른 서비스에 HTTP POST/PATCH/DELETE를 보내는 코드는 **리뷰에서 반려된다.**
 > - **OpenFeign은 쓰지 않는다.** 조회 클라이언트는 `@HttpExchange` 인터페이스(`suspend fun`)로 쓰고,
->   Eureka 서비스 ID(`@LoadBalanced WebClient.Builder`)로 찾는다. timeout은 반드시 명시한다 (ADR-0003).
+>   주소는 설정 `fds.services.<svc>.url`로 받아 `WebClient.Builder.baseUrl(...)`로 만든다(`@LoadBalanced`·`lb://` 미사용, ADR-0014). timeout은 반드시 명시한다 (ADR-0003).
 > - F001에는 서비스 간 동기 호출이 없다. 필요한 컨텍스트는 이벤트에 snapshot으로 싣는다.
 
 ## 가장 중요한 규칙 2: 탐지 정합성 불변식 (F001)
@@ -134,7 +134,7 @@ DB 접근은 **Exposed DSL 하나**로 한다. 리포지토리 인터페이스, 
 fds-service/
 ├─ build-logic/               convention plugins (fds.kotlin · fds.spring-service · fds.domain · fds.ktor-app · fds.testing)
 ├─ gradle/libs.versions.toml  버전은 여기 한 곳에서만 관리
-├─ platform/                  discovery-server · config-server · api-gateway
+├─ platform/                  config-server · api-gateway
 ├─ services/<svc>/{domain,app}
 ├─ simulation/                fake-pg · traffic-bot (Spring Boot, {domain,app}) · quality-report (일회성 CLI) · sim-console (React)
 ├─ libs/                      kernel · shared · contracts
@@ -149,7 +149,6 @@ fds-service/
 
 | 모듈 | 포트 | DB | 역할 |
 |---|---|---|---|
-| `discovery-server` | 19300 | - | Eureka |
 | `config-server` | 19301 | - | 설정 중앙화, 룰 임계값 배포 |
 | `api-gateway` | 19302 | - | 운영자 API 진입점 |
 | `detection-service` | 19310 | `fds_detection` + Redis | 거래 평가, **지출 프로필 소유** |
@@ -160,7 +159,7 @@ fds-service/
 | `sim-console` | - | - | 봇 제어 화면 (React SPA). 사용자 PC에서 Vite dev로 띄우고 홈서버에 배포하지 않는다 (SIM001 §5.4) |
 
 - **서비스를 쉽게 늘리지 않는다.** N100 홈서버라 JVM 하나가 곧 메모리 예산이다. 새 기능은 먼저 기존 서비스 중 어디에 속하는지 본다.
-- `fake-pg`와 `traffic-bot`은 **FDS 바깥 시스템**이다. Eureka/Config에 붙이지 않는다. FDS 서비스가 이 둘을 HTTP로 호출하지 않는다.
+- `fake-pg`와 `traffic-bot`은 **FDS 바깥 시스템**이다. Config Server에 붙이지 않는다. FDS 서비스가 이 둘을 HTTP로 호출하지 않는다.
 - 패키지 루트는 `com.gijun.fds.<svc>`다.
 
 ## 서비스 내부 구조 (헥사고날 + CQRS, lab-server 승계)
@@ -202,7 +201,7 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 
 - 봇은 **자기가 심은 이상 거래의 정답**을 `sim.ground-truth.recorded.v1`에 발행한다. 시나리오 이름은 F001 §9 표를 따른다.
 - **시뮬레이션 앱도 Spring Boot(WebFlux + 코루틴) + 헥사고날이다** (ADR-0013). 모듈은 `simulation/<app>/{domain,app}`이고, 패키지 구조·네이밍은 위 "서비스 내부 구조"를 그대로 따른다 (패키지 루트 `com.gijun.fds.fakepg` · `com.gijun.fds.trafficbot`).
-- FDS 바깥 시스템이므로 Eureka/Config Server에 붙이지 않는다. 설정은 앱의 `application.yml` + env다. `libs/shared` 사용 여부, Kafka 클라이언트(spring-kafka / `kafka-clients`), 봇 HTTP 클라이언트는 **미정**이다. 구현 전에 ADR-0013에 정한다.
+- FDS 바깥 시스템이므로 Config Server에 붙이지 않는다. 설정은 앱의 `application.yml` + env다. `libs/shared` 사용 여부, Kafka 클라이언트(spring-kafka / `kafka-clients`), 봇 HTTP 클라이언트는 **미정**이다. 구현 전에 ADR-0013에 정한다.
 - 봇의 금액 분포는 페르소나별 log-normal이다. 시나리오와 rate는 제어 API로 바꿀 수 있게 한다.
 - **봇 제어의 첫 클라이언트는 Discord이고 `sim-console`은 그다음이다** (SIM001 §5.5, 2026-10-27). Discord 어댑터도 명령을 커맨드로 바꿔 UseCase를 부르는 일만 한다. 봇 토큰은 env `DISCORD_BOT_TOKEN`으로만 받고 로그에 남기지 않는다. 어댑터는 traffic-bot의 `infrastructure/adapter/inbound/discord`, 라이브러리는 JDA, 명령은 슬래시 명령이다 (ADR-0013).
 - **`sim-console`은 봇 제어 API의 클라이언트일 뿐이다.** 상태를 갖지 않고, Kafka·fake-pg에 직접 붙지 않으며, 규칙(409 등)을 따로 판단하지 않는다. 봇에 CORS를 열지 않고 Vite 프록시 + SSH 터널로 부른다. 콘솔이 하는 일은 전부 curl로도 할 수 있어야 한다 (SIM001 §5.4).

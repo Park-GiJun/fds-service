@@ -31,14 +31,14 @@ PostgreSQL, Redis, Kafka, Pinpoint가 홈서버(Intel N100, 32GB)에 이미 올�
 ## 포트 배정
 | 서비스 | 포트 | `mem_limit` (초안) |
 |---|---|---|
-| discovery-server (Eureka) | 19300 | 512m |
+| ~~discovery-server (Eureka)~~ | ~~19300~~ 비워 둠 | - (2026-10-29 제거, [ADR-0014](0014-no-service-discovery.md)) |
 | config-server | 19301 | 512m |
 | api-gateway | 19302 | 512m |
 | detection-service | 19310 | 1024m |
 | alert-service | 19312 | 768m |
 | fake-pg | 19320 | 512m |
 | traffic-bot | 19322 | 512m |
-| **합계** | | **약 4.3GB** (8GB 예산 이내) |
+| **합계** | | **약 3.8GB** (8GB 예산 이내. Eureka 제거 전 약 4.3GB) |
 
 실측은 스파이크 S6에서 하고, 결과에 따라 이 표를 고친다. JDK 기본값이면 최대 힙은 limit의 25%다.
 

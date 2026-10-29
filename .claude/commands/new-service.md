@@ -10,7 +10,7 @@ FDS 컨벤션(`docs/architecture/overview.md`, ADR 0003·0006·0007·0008)에 �
 하나를 **도메인 코드 없이 골격만** 만든다. 서비스는 **다른 서비스의 상태를 Kafka 이벤트로만 바꾸고**,
 동기 호출은 조회에만 쓴다(OpenFeign 미사용, `@HttpExchange`).
 
-> 시뮬레이션 앱(`simulation/*`, FDS 바깥이라 Eureka·Config 규칙이 다르다, ADR-0013)과 플랫폼 앱(`platform/*`)은 이 커맨드의 대상이 아니다.
+> 시뮬레이션 앱(`simulation/*`, FDS 바깥이라 Config 규칙이 다르다, ADR-0013)과 플랫폼 앱(`platform/*`)은 이 커맨드의 대상이 아니다.
 
 ## 입력
 
@@ -43,7 +43,7 @@ FDS 컨벤션(`docs/architecture/overview.md`, ADR 0003·0006·0007·0008)에 �
   - `implementation(project(":libs:shared"))`, `implementation(project(":libs:contracts"))`
   - `runtimeOnly("org.postgresql:r2dbc-postgresql")` — **드라이버는 이것 하나뿐이다.** 마이그레이션
     라이브러리(Flyway 등)를 넣지 마라. JDBC 가 딸려 들어온다. `spring-boot-starter-data-r2dbc` 도 넣지 않는다.
-  - Eureka client, Config client.
+  - Config client. **Eureka client는 넣지 않는다** (ADR-0014).
   - `testImplementation(testFixtures(project(":libs:shared")))` — embedded-postgres `TestDatabase`.
 
 ### 2. `…/app/src/main/kotlin/com/gijun/fds/<pkg>/<Pascal>ServiceApplication.kt`
@@ -92,7 +92,8 @@ spring:
       group-id: ${KAFKA_GROUP_<UPPER>:<name>-service}
 ```
 
-> Kafka 직렬화·Redis·Eureka 공통 설정은 `config-repo/application.yml`(공통)에 있다. 여기에 다시 쓰지 않는다.
+> Kafka 직렬화·Redis·서비스 주소(`fds.services.<svc>.url`) 공통 설정은 `config-repo/application.yml`(공통)에 있다. 여기에 다시 쓰지 않는다.
+> 새 서비스 주소는 공통 `application.yml`(배포값 `http://fds-<name>-service:<PORT>`)과 `application-local.yml`(`http://localhost:<PORT>`)에 추가한다 (ADR-0014).
 > 서비스마다 직렬화를 다르게 설정하면 같은 이벤트를 서로 다르게 해석하게 되고, 그 순간 계약이 깨진다(ADR-0007).
 > 시크릿(webhook URL 등)은 평문으로 두지 않는다. 환경변수(`${ENV_NAME}`)로만 둔다. `{cipher}`는 쓰지 않는다 (ADR-0008).
 
@@ -127,7 +128,7 @@ include("services:<name>-service:domain", "services:<name>-service:app")   // <�
 ### 8. `config-repo/api-gateway.yml` 라우트 (운영자 API 를 노출할 때만)
 ```yaml
             - id: <name>
-              uri: lb://<name>-service
+              uri: ${fds.services.<pkg>.url}
               predicates:
                 - Path=/api/<복수형>/**
 ```

@@ -45,7 +45,7 @@ allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Agent
 |---|---|
 | `services/<svc>/**` (domain + app 모듈 함께) | `<svc>` |
 | `simulation/<app>/**` | `<app>` (`fake-pg`, `traffic-bot`) |
-| `platform/<app>/**` | `<app>` (`config-server`, `discovery-server`, `api-gateway`) |
+| `platform/<app>/**` | `<app>` (`config-server`, `api-gateway`) |
 | `libs/<lib>/**` | `<lib>` (`contracts`, `shared`) |
 | `config-repo/<svc>.yml` | 해당 모듈 그룹에 **합류**. 설정만 바뀌었으면 `config-repo` |
 | `infra/db/<svc>/**` | 해당 모듈 그룹에 **합류**. 마이그레이션만이면 `infra` |

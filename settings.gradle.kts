@@ -14,7 +14,6 @@ include("libs:kernel")
 include("libs:shared")
 include("libs:contracts")
 
-include("platform:discovery-server")
 include("platform:config-server")
 include("platform:api-gateway")
 

@@ -15,6 +15,7 @@ ADR-0002는 fake-pg와 traffic-bot을 Ktor로, SIM001 §8은 헥사고날 없이
 - **FDS 바깥 시스템이라는 경계는 그대로다.** Config Server에 붙이지 않는다(Eureka는 ADR-0014로 아예 없앴다). 설정은 앱의 `application.yml` + env다. FDS 서비스는 두 앱을 HTTP로 호출하지 않는다. 포트(19320 · 19322)와 `mem_limit`(ADR-0008)도 그대로다.
 - Ktor 구현(fake-pg 원장 · 발행 · 결제 흐름, traffic-bot 진입점 · `FakePgClient`)은 지우고 골격만 남겼다. 동작 설계(SIM001 §2~§7: 결제 API 계약, 원장, 승인–발행 정합성, 제어 API, 정답 발행)는 바뀌지 않는다.
 - (2026-10-27) **봇 제어의 첫 클라이언트는 Discord다** (SIM001 §5.5). traffic-bot의 inbound adapter `infrastructure/adapter/inbound/discord`에 두고, 라이브러리는 **JDA**, 명령은 **슬래시 명령**이다. 토큰은 env `DISCORD_BOT_TOKEN`. `sim-console`은 그다음에 붙인다
+- (2026-10-30) **봇 입력 경로는 콘솔 · Discord · Slack 셋이고, 모두 같은 UseCase를 부르는 inbound adapter다** (SIM001 §5.5 · §5.6). Slack 어댑터는 `infrastructure/adapter/inbound/slack`이고, 연결 방식 · 라이브러리는 미정이다
 
 ### 미정 (구현 전에 정한다)
 | 항목 | 선택지 |

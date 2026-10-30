@@ -262,11 +262,13 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 
 **종단 확인 순서 (2026-10-27, 사용자 결정).** 단계마다 앞 단계가 실제로 동작하는 것을 본 뒤 넘어간다. 봇 제어의 첫 클라이언트는 Discord다 (SIM001 §5.5)
 - [x] 0. (2026-10-27) Discord 어댑터 위치 · 라이브러리 · 명령 형식 결정: traffic-bot `inbound/discord`, JDA, 슬래시 명령 (ADR-0013, SIM001 §5.5)
+- [x] (2026-10-30) 입력 경로(콘솔 · Discord · Slack) · 시나리오 실행(`run` · `status` · `cancel`) · 대기열 · 실행 간 userId 분리(`u_<runKey>_<6자리>`) 결정 (SIM001 §5.5 · §5.6 · §7.5, naming §1 · §10). 남은 결정은 SIM001 §5.6 미결 표
 - [ ] 1. Discord 명령 → traffic-bot이 받아 로그를 찍는다
 - [ ] 2. traffic-bot → fake-pg 승인 1건 (`Idempotency-Key`, 발행 ack 후 200, 토픽에 레코드 1건)
-- [ ] 3. Discord로 실행 시작(run) → 봇이 거래열을 fake-pg에 보낸다 (SIM001 §5.1)
+- [ ] 3. Discord로 시나리오 실행(`/sim run <시나리오>`) → 봇이 거래열을 fake-pg에 보내고 따라잡기 후 끝난다. 실행 중 두 번째 요청은 대기열에 쌓인다 (SIM001 §5.6)
 - [ ] 4. 이상 거래 → detection 평가 → `fds.alert.raised.v1` → alert-service 알림 수신. detection · alert 구현이 먼저 있어야 하고, 알림 adapter(Discord 등)는 F001 미결 #1에서 정한다
 - [ ] 5. `sim-console` 추가 (SIM001 §5.4)
+- [ ] Slack adapter (`inbound/slack`). 순서 · 연결 방식은 SIM001 §5.6 미결
 
 - [x] 모듈 `simulation/fake-pg` (`fds.ktor-app`), 패키지 루트 `com.gijun.fds.fakepg`. 빌드 의존성(Exposed R2DBC · kafka-clients · embedded-postgres)만 잡힌 상태
 - [ ] **DB**: Exposed R2DBC를 직접 쓴다 (r2dbc-pool, 재시도 1회, 기동 시 메타데이터 warm-up). 트랜잭션 헬퍼는 fake-pg 안에 작게 둔다 (shared의 `TransactionPort`를 쓰지 않는다). 접속 정보는 env `FAKEPG_DB`, `DB_USERNAME`, `DB_PASSWORD`. `java.util.UUID` 컬럼은 Exposed 1.x에서 `javaUUID()`

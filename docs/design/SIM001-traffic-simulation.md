@@ -1,6 +1,6 @@
 # SIM001. 트래픽 시뮬레이션 (traffic-bot · fake-pg)
 
-> 상태: Draft · 작성: 2026-10-18 · 관련: [F001 §9](F001-amount-anomaly-detection.md#9-품질-측정-봇-ground-truth), [ADR-0002](../adr/0002-ktor-for-simulation.md) · [ADR-0013](../adr/0013-spring-hexagonal-for-simulation.md)
+> 상태: Draft · 작성: 2026-10-18 · 관련: [F001 §9](F001-amount-anomaly-detection.md#9-품질-측정-봇-ground-truth), [ADR-0002](../adr/0002-ktor-for-simulation.md) · [ADR-0013](../adr/0013-spring-hexagonal-for-simulation.md) · [ADR-0015](../adr/0015-rust-for-simulation.md)
 
 FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 문서의 어떤 사정도 알면 안 된다. **FDS 코드에 시뮬레이션 전용 분기를 넣지 않는다.**
 
@@ -14,7 +14,7 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 | §5 | 제어 API, 실행 명세(`sim.run.started.v1`), 시뮬레이션 콘솔(§5.4), 채팅 제어 클라이언트(§5.5), 시나리오 실행과 대기열(§5.6) | **결정됨** (2026-10-18, 콘솔은 2026-10-20, 실시간 트래픽 · 현재 실행 조회 · 실패 처리는 2026-10-26, Discord는 2026-10-27, Slack · 시나리오 실행 · 대기열 · 실행 간 userId 분리는 2026-10-30). §5.6 미결 표가 남아 있다 |
 | §6 | fake-pg 결제 API, 승인–발행 정합성 (장애 주입 없음, §6.2) | **결정됨** (2026-10-18, 2026-10-19 원장식으로 변경, 2026-10-23 장애 주입 제거) |
 | §7 | 품질 리포트 (`simulation/quality-report`), 실행 간 FDS 상태 초기화 | **결정됨** (2026-10-18, 시나리오 실행의 userId 분리는 2026-10-30) |
-| §8 | 시뮬레이션 앱 내부 구조 (헥사고날 대신 가벼운 레이어) | **Superseded** (2026-10-27, ADR-0013: Spring Boot + 헥사고날) |
+| §8 | 시뮬레이션 앱 내부 구조 (헥사고날 대신 가벼운 레이어) | **Superseded** (2026-10-27 ADR-0013, 2026-11-01 ADR-0015: Rust. 내부 구조는 미정) |
 
 ## 2. 시뮬레이션 시계와 콜드스타트
 
@@ -195,7 +195,7 @@ Discord도 콘솔과 같은 위치다: **§5.1 제어 API의 클라이언트일 
 - (2026-10-30) **입력 경로는 콘솔 · Discord · Slack 셋이다** (`ControlClient`, 사용자 결정). Slack도 이 절의 규칙을 그대로 따르고, 어댑터는 `infrastructure/adapter/inbound/slack`이다. 세 경로는 같은 UseCase를 부르고, 경로끼리 동시에 들어온 명령의 순서는 봇 application이 정한다 (§5.6 대기열).
 - Discord 명령은 실행 시작 · 상태 조회 · rate 변경 · 즉석 주입 · 정지에 1:1로 대응한다. 새 동작을 만들지 않는다.
   - (2026-10-30) 채팅 명령은 §5.6의 `run` · `status` · `cancel`이다.
-  - (2026-11-01) 예외: `/echo <message>`는 연결 확인용 명령이다 (M0 종단 확인 1단계, 사용자 요청). 입력을 그대로 돌려주고 멘션은 울리지 않는다. 명령은 env `DISCORD_GUILD_ID` 서버에만 길드 명령으로 등록한다. 채널 제한은 아직 없다.
+  - (2026-11-01) 예외: `/echo <message>`는 연결 확인용 명령이다 (M0 종단 확인 1단계, 사용자 요청). 입력을 그대로 돌려주고 멘션은 울리지 않는다. 명령은 env `DISCORD_GUILD_ID` 서버에만 길드 명령으로 등록한다. 채널 제한은 아직 없다. (Kotlin 구현 8c0109f. Rust 구현에서 다시 확인한다, ADR-0015)
 - 어댑터는 명령을 커맨드로 바꿔 UseCase를 부르는 일만 한다. `CATCH_UP` 중 rate 변경 · 주입 거절(409에 해당) 같은 규칙은 봇 application이 정하고, Discord는 결과를 메시지로 돌려줄 뿐이다.
 - Discord 연결은 봇이 Discord로 여는 바깥 방향 연결이라, 호스트 포트 노출 금지(§5.2)와 충돌하지 않는다.
 - 봇 토큰은 env(`DISCORD_BOT_TOKEN`)로만 받는다. 기본값을 두지 않고, 토큰을 로그에 남기지 않는다. 명령을 받을 채널 · 서버도 env로 제한한다. Slack 토큰도 같은 규칙이다 (env 이름은 연결 방식과 함께 정한다, §5.6 미결).
@@ -203,8 +203,8 @@ Discord도 콘솔과 같은 위치다: **§5.1 제어 API의 클라이언트일 
 
 | 결정 (2026-10-27, 사용자 확인) | 내용 · 기각한 대안 |
 |---|---|
-| 어댑터 위치 | **traffic-bot의 inbound adapter `infrastructure/adapter/inbound/discord`**. JVM이 늘지 않고 웹 어댑터와 같은 UseCase를 부른다. 기각: 별도 앱이 §5.1 HTTP를 부른다 (프로세스 · 메모리가 하나 더 든다) |
-| 라이브러리 | **JDA**. 가장 널리 쓰이고 자료가 많다. 기각: Kord(코루틴 친화적이지만 생태계가 작다), Discord4J(Reactor 기반) |
+| 어댑터 위치 | (2026-11-01 ADR-0015: 경로는 Rust 구조와 함께 다시 정한다) **traffic-bot의 inbound adapter `infrastructure/adapter/inbound/discord`**. JVM이 늘지 않고 웹 어댑터와 같은 UseCase를 부른다. 기각: 별도 앱이 §5.1 HTTP를 부른다 (프로세스 · 메모리가 하나 더 든다) |
+| 라이브러리 | (2026-11-01 Superseded: Rust라 JDA를 쓸 수 없다. `serenity` / `twilight` 미정, ADR-0015) **JDA**. 가장 널리 쓰이고 자료가 많다. 기각: Kord(코루틴 친화적이지만 생태계가 작다), Discord4J(Reactor 기반) |
 | 명령 형식 | **슬래시 명령**. 인자 타입을 Discord가 검증한다. 기각: 접두어 텍스트 명령(파싱을 직접 해야 한다) |
 
 이상 알림을 Discord로 받는 것은 이 절과 다른 일이다. 그것은 alert-service의 알림 adapter이고 F001 §미결 #1을 따른다.
@@ -244,10 +244,10 @@ Discord도 콘솔과 같은 위치다: **§5.1 제어 API의 클라이언트일 
 **미결**
 | 항목 | 제안 · 선택지 |
 |---|---|
-| Slack 연결 방식 · 라이브러리 · 붙이는 시점 | 제안: Bolt for Java Socket Mode (바깥 방향 연결이라 §5.2와 맞다). Discord와 함께 / Discord 다음 |
+| Slack 연결 방식 · 라이브러리 · 붙이는 시점 | (2026-11-01: Bolt for Java는 Rust에서 쓸 수 없어 다시 정한다, ADR-0015) 제안: Bolt for Java Socket Mode (바깥 방향 연결이라 §5.2와 맞다). Discord와 함께 / Discord 다음 |
 | 실행 완료 · 실패 알림 | 제안: 요청을 보낸 채널에 보낸다 (outbound 포트 하나에 Discord · Slack 구현). 콘솔은 다시 읽는다 |
 | §5.1 전체 명세 실행 · rate · 즉석 주입 · `REALTIME` 구간과의 관계 | 시나리오 실행만 남긴다 / 품질 실행용으로 둘 다 둔다. 정해지면 §5.1 · §5.4 콘솔 화면 표를 고친다 |
-| 채팅 adapter의 3초 응답 제한 | 제안: 먼저 ack(`deferReply` · `ctx.ack()`)하고 adapter가 소유한 `CoroutineScope`에서 UseCase를 부른 뒤 응답을 고친다. JDA · Bolt 이벤트 스레드에서 `runBlocking`하지 않는다 |
+| 채팅 adapter의 3초 응답 제한 | (2026-11-01: 아래 코루틴 · JDA · Bolt 표현은 Kotlin 기준이다. 먼저 ack한다는 원칙만 유효하다, ADR-0015) 제안: 먼저 ack(`deferReply` · `ctx.ack()`)하고 adapter가 소유한 `CoroutineScope`에서 UseCase를 부른 뒤 응답을 고친다. JDA · Bolt 이벤트 스레드에서 `runBlocking`하지 않는다 |
 | 시나리오 실행 HTTP 경로 (콘솔 · curl) | §5.1 관계와 함께 정한다 |
 
 ## 6. fake-pg
@@ -391,6 +391,8 @@ fake-pg는 **결제를 받아 승인하고 이벤트를 정직하게 내보내�
 
 ## 8. 앱 내부 구조 (fake-pg · traffic-bot, 2026-10-21)
 
+> **(2026-11-01) Superseded by [ADR-0015](../adr/0015-rust-for-simulation.md).** 두 앱은 Rust로 만들고 내부 구조는 ADR-0015 미정 표에서 정한다. 아래 ADR-0013 안내와 §8.1 ~ §8.3은 기록이다. §8.1의 domain 모델 · 타입 표와 `RunRandom` 난수 규칙은 참고한다.
+>
 > **(2026-10-27) Superseded by [ADR-0013](../adr/0013-spring-hexagonal-for-simulation.md).** 두 앱은 Spring Boot + 헥사고날(`simulation/<app>/{domain,app}`)로 다시 만들고, 구조·네이밍은 CLAUDE.md "서비스 내부 구조"를 따른다. 아래 §8.1 패키지 트리 · §8.2 레이어 규칙 · §8.3은 Ktor 구현의 기록이다. §8.1의 domain 모델 · 타입 표와 `RunRandom` 난수 규칙은 새 구조의 domain에서 참고한다.
 
 ### 8.1 결정: 헥사고날 대신 MVC식 가벼운 레이어

@@ -254,16 +254,20 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 > 2026-10-20: 두 번째 구현(306b2b0 fake-pg · 087dee8 traffic-bot)을 로컬에서 종단 검증한 뒤, 사용자가 처음부터 직접 다시 만들기로 하고 **fake-pg·traffic-bot 구현을 다시 걷어냈다.** 모듈 뼈대(빌드 파일 · 진입점 · 설정)와 `V1__payment_ledger.sql`, contracts(`GroundTruthRecordedV1` · `RunStartedV1` · `Scenario`)는 남겼다. 검증 결과는 아래 "재작성 때 참고"에 둔다.
 >
 > **2026-10-27: Spring Boot + 헥사고날로 전환했다 (ADR-0013).** fake-pg · traffic-bot의 Ktor 구현을 지우고 `simulation/<app>/{domain,app}` 골격(진입점 · `application.yml` 포트 · 헥사고날 패키지 `.gitkeep`)만 남겼다. 아래 `[x]` 항목은 Ktor 구현의 기록이며 지금 코드는 없다(git 히스토리 `c3cd0cd` 이전). `V1__payment_ledger.sql`과 contracts는 그대로다.
+>
+> **2026-11-01: fake-pg · traffic-bot을 둘 다 Rust로 만들기로 했다 (ADR-0015, 사용자 결정).** SIM001 §2~§7 동작 설계는 유효하다. 아래 Spring · Ktor 전제 항목은 기록이다.
 
-- [ ] ADR-0013 미정 항목 결정: `libs/shared` 사용 여부, Kafka 클라이언트(spring-kafka / `kafka-clients`), 봇 HTTP 클라이언트
-- [ ] fake-pg 재구현 (Spring Boot + 헥사고날, SIM001 §2.4 · §6 동작 설계는 유효)
-- [ ] traffic-bot 재구현 (SIM001 §2~§5)
+- [ ] ADR-0015 미정 항목 결정: 내부 구조, 저장소 배치, 크레이트(웹 · DB · Kafka · Discord), Rust 코드 컨벤션, 빌드 · 배포
+- [ ] fake-pg 재구현 (Rust, SIM001 §2.4 · §6 동작 설계는 유효)
+- [ ] traffic-bot 재구현 (Rust, SIM001 §2~§5)
+- [ ] contracts 스냅샷과 Rust 페이로드를 비교하는 테스트 (ADR-0015)
+- [ ] Rust 구현이 대체한 뒤 Kotlin 모듈 `simulation/{fake-pg,traffic-bot}` · JDA 버전 항목 · settings 등록 정리
 - [ ] 쓰지 않게 된 `fds.ktor-app` 플러그인 · 버전 카탈로그의 Ktor 항목 정리
 
 **종단 확인 순서 (2026-10-27, 사용자 결정).** 단계마다 앞 단계가 실제로 동작하는 것을 본 뒤 넘어간다. 봇 제어의 첫 클라이언트는 Discord다 (SIM001 §5.5)
 - [x] 0. (2026-10-27) Discord 어댑터 위치 · 라이브러리 · 명령 형식 결정: traffic-bot `inbound/discord`, JDA, 슬래시 명령 (ADR-0013, SIM001 §5.5)
 - [x] (2026-10-30) 입력 경로(콘솔 · Discord · Slack) · 시나리오 실행(`run` · `status` · `cancel`) · 대기열 · 실행 간 userId 분리(`u_<runKey>_<6자리>`) 결정 (SIM001 §5.5 · §5.6 · §7.5, naming §1 · §10). 남은 결정은 SIM001 §5.6 미결 표
-- [x] 1. (2026-11-01) Discord 명령 → traffic-bot이 받아 로그를 찍는다. 연결 확인용 `/echo`로 확인 (SIM001 §5.5)
+- [x] 1. (2026-11-01) Discord 명령 → traffic-bot이 받아 로그를 찍는다. 연결 확인용 `/echo`로 확인 (SIM001 §5.5). Kotlin 구현 기준이라 Rust 구현에서 다시 확인한다 (ADR-0015)
 - [ ] 2. traffic-bot → fake-pg 승인 1건 (`Idempotency-Key`, 발행 ack 후 200, 토픽에 레코드 1건)
 - [ ] 3. Discord로 시나리오 실행(`/sim run <시나리오>`) → 봇이 거래열을 fake-pg에 보내고 따라잡기 후 끝난다. 실행 중 두 번째 요청은 대기열에 쌓인다 (SIM001 §5.6)
 - [ ] 4. 이상 거래 → detection 평가 → `fds.alert.raised.v1` → alert-service 알림 수신. detection · alert 구현이 먼저 있어야 하고, 알림 adapter(Discord 등)는 F001 미결 #1에서 정한다

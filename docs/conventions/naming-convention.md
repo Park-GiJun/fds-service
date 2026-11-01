@@ -59,7 +59,7 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 
 ### 2.1 패키지
 
-- 루트: `com.gijun.fds.<svc>`. `<svc>`는 `detection`, `alert`, `fakepg`, `trafficbot`, `qualityreport`이고 공유 모듈은 `com.gijun.fds.kernel`, `com.gijun.fds.shared`, `com.gijun.fds.contracts`다. 플랫폼 앱은 모듈 이름에서 하이픈을 뺀다: `com.gijun.fds.configserver`, `apigateway`.
+- 루트: `com.gijun.fds.<svc>`. `<svc>`는 `detection`, `alert`, `fakepg`, `trafficbot`, `qualityreport`이고 공유 모듈은 `com.gijun.fds.kernel`, `com.gijun.fds.shared`, `com.gijun.fds.contracts`다. 플랫폼 앱은 모듈 이름에서 하이픈을 뺀다: `com.gijun.fds.configserver`, `apigateway`. (2026-11-01) fake-pg · traffic-bot은 Rust로 옮기며 이 패키지 규칙에서 빠진다 (ADR-0015).
 - 패키지 경로는 전부 **소문자 한 단어**다. 복합어는 붙여 쓴다(`spendingprofile`, `alertcase`). 애그리거트 디렉터리는 **단수**로 쓴다.
 - 방향 패키지는 **`inbound` / `outbound`** 다 (`in`/`out` 금지 — Kotlin 키워드라 백틱이 필요하다).
 
@@ -128,6 +128,7 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 | convention plugin id | `fds.<역할>` | `fds.kotlin`, `fds.spring-service`, `fds.domain`, `fds.ktor-app`, `fds.testing` |
 | version catalog 키 | kebab-case, 라이브러리는 `<그룹>-<모듈>` | `exposed-r2dbc`, `kotest-property` |
 | Gradle 밖 모듈 (npm) | 디렉터리 이름 = `package.json`의 `name`. Gradle `settings`에 넣지 않는다 | `simulation/sim-console` (`"name": "sim-console"`) |
+| Gradle 밖 모듈 (Cargo) | (2026-11-01, ADR-0015) `Cargo.toml`의 `name`은 앱 이름과 같다 | `fake-pg`, `traffic-bot` |
 
 > **왜 group을 서비스마다 나누나**: 서비스마다 `domain`, `app`이라는 같은 이름의 프로젝트가 생긴다. group까지 같으면 Gradle이 `com.gijun.fds:domain` 두 개를 같은 모듈로 보고 의존성 충돌로 처리할 수 있다. group을 나누면 좌표가 겹치지 않는다.
 
@@ -224,7 +225,7 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 | metric 태그 | snake_case 키, 값 개수가 유한한 것만 | `rule_id=R-AMT-001`, `severity=HIGH`, `result=failure`, `channel=slack` |
 | 금지 태그 | `userId`, `txnId`처럼 값 개수가 끝없는 것 | |
 | MDC 키 | camelCase, 용어집 식별자 | `txnId`, `userId`, `eventId`, `alertId`, `caseId`, `idempotencyKey`(fake-pg, `Idempotency-Key` 헤더) |
-| Pinpoint `applicationName` | `fds-<module 짧은 이름>` (**24자 이하** 제한) | `fds-detection`, `fds-alert`, `fds-gateway`, `fds-fakepg` |
+| Pinpoint `applicationName` | `fds-<module 짧은 이름>` (**24자 이하** 제한) | `fds-detection`, `fds-alert`, `fds-gateway` |
 | Pinpoint `agentId` | `<applicationName>-<n>` (24자 이하) | `fds-detection-1` |
 
 ## 10. 식별자 값 형식

@@ -1,6 +1,6 @@
 # ADR-0013. 시뮬레이션 앱(fake-pg, traffic-bot)도 Spring Boot + 헥사고날로
 
-- 상태: Accepted · 2026-10-27 (사용자 결정)
+- 상태: Superseded by [ADR-0015](0015-rust-for-simulation.md) · 2026-11-01 (이전: Accepted · 2026-10-27, 사용자 결정)
 - 대체: [ADR-0002](0002-ktor-for-simulation.md)의 Ktor 결정과 2026-10-18 결과(contracts만 의존, `kafka-clients`, HOCON). ADR-0002의 콘솔 개정(2026-10-20)은 그대로 유효하다
 - 관련: SIM001 §8, ADR-0001, ADR-0008
 

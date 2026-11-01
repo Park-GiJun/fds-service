@@ -29,7 +29,7 @@
 - 웹 계층: **Spring WebFlux**. 코드는 Reactor 체인 대신 **코루틴(`suspend`)** 으로 쓴다
 - 영속성: **Exposed DSL(R2DBC)** + PostgreSQL (홈서버 공유 인스턴스, DB-per-service)
 - 메시징: **`spring-kafka`** (Reactor Kafka 미사용) · 캐시/상태: Redis(**Redisson**, Lua 미사용) + Caffeine(로컬) · APM: Pinpoint
-- 시뮬레이션: **Rust** (`traffic-bot`, `fake-pg`, Cargo, Gradle 밖, ADR-0015) · 콘솔: **React + Vite + TypeScript** (`sim-console`, npm, Gradle 밖)
+- 시뮬레이션: **Rust** (`traffic-bot`, `fake-pg`, Cargo workspace `simulation/`, Gradle 밖, `axum` · `tokio` · `sqlx` · `rdkafka` · `serenity`, ADR-0015) · 콘솔: **React + Vite + TypeScript** (`sim-console`, npm, Gradle 밖)
 
 ## 누가 무엇을 만드는가
 
@@ -136,7 +136,7 @@ fds-service/
 ├─ gradle/libs.versions.toml  버전은 여기 한 곳에서만 관리
 ├─ platform/                  config-server · api-gateway
 ├─ services/<svc>/{domain,app}
-├─ simulation/                fake-pg · traffic-bot (Rust, Cargo) · quality-report (일회성 CLI) · sim-console (React)
+├─ simulation/                fake-pg · traffic-bot (Rust workspace, {domain,app}) · contracts (Rust 계약) · quality-report (일회성 CLI) · sim-console (React)
 ├─ libs/                      kernel · shared · contracts
 ├─ config-repo/               Config Server 백엔드 (application.yml = 공통, <svc>.yml = 포트/DB/group-id)
 ├─ infra/                     init-databases.sql · db/<svc>/V*.sql · kafka/create-topics.sh · compose.yaml(로컬 개발 + 품질 실행, SIM001 §7.5)
@@ -200,10 +200,10 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 ## 시뮬레이션 규칙 (`simulation/*`)
 
 - 봇은 **자기가 심은 이상 거래의 정답**을 `sim.ground-truth.recorded.v1`에 발행한다. 시나리오 이름은 F001 §9 표를 따른다.
-- **시뮬레이션 앱 fake-pg · traffic-bot은 Rust다** (ADR-0015, 2026-11-01). 빌드는 Cargo이고 Gradle 밖이다. SIM001 동작 설계와 포트 · env · 토픽 규칙은 그대로다. 이 문서의 Kotlin · Spring 규칙(서비스 내부 구조, 리액티브 스택, 코드 포매팅)은 두 앱에 적용하지 않는다. 지금 저장소의 두 앱 Kotlin 모듈은 Rust 구현이 대체할 때까지 남아 있다.
-- FDS 바깥 시스템이므로 Config Server에 붙이지 않는다. 설정은 env다. 페이로드는 Rust로 다시 정의하되 계약의 정본은 `libs/contracts`이고 스냅샷 비교 테스트로 맞춘다. 내부 구조, 크레이트(웹 · DB · Kafka · Discord), Rust 코드 규칙은 **미정**이다. 구현 전에 ADR-0015에 정한다.
+- **시뮬레이션 앱 fake-pg · traffic-bot은 Rust다** (ADR-0015, 2026-11-01). 빌드는 Cargo이고 Gradle 밖이다. SIM001 동작 설계와 포트 · env · 토픽 규칙은 그대로다. 이 문서의 Kotlin · Spring 규칙(서비스 내부 구조, 리액티브 스택, 코드 포매팅)은 두 앱에 적용하지 않는다. 앱마다 `domain` + `app` 크레이트이고, domain은 I/O · 시계 · 난수를 직접 부르지 않는다. 지금 저장소의 두 앱 Kotlin 모듈은 Rust 구현을 시작하기 전에 지운다.
+- FDS 바깥 시스템이므로 Config Server에 붙이지 않는다. 설정은 env다. 페이로드는 `simulation/contracts`(`sim-contracts`)에 Rust로 다시 정의하되 계약의 정본은 `libs/contracts`이고 스냅샷 비교 테스트로 맞춘다. Kafka는 `partitioner=murmur2_random`으로 Java 클라이언트와 키 매핑을 맞춘다. 코드 규칙: `rustfmt`, `clippy -D warnings`, `tracing`, `thiserror`, 소스 주석 금지, 금액 `i64`, 시각 UTC.
 - 봇의 금액 분포는 페르소나별 log-normal이다. 시나리오와 rate는 제어 API로 바꿀 수 있게 한다.
-- **봇 제어의 첫 클라이언트는 Discord이고 `sim-console`은 그다음이다** (SIM001 §5.5, 2026-10-27). Discord 어댑터도 명령을 커맨드로 바꿔 application을 부르는 일만 한다. 봇 토큰은 env `DISCORD_BOT_TOKEN`으로만 받고 로그에 남기지 않는다. 명령은 슬래시 명령이다. 라이브러리는 미정이다 (ADR-0015).
+- **봇 제어의 첫 클라이언트는 Discord이고 `sim-console`은 그다음이다** (SIM001 §5.5, 2026-10-27). Discord 어댑터도 명령을 커맨드로 바꿔 application을 부르는 일만 한다. 봇 토큰은 env `DISCORD_BOT_TOKEN`으로만 받고 로그에 남기지 않는다. 명령은 슬래시 명령이고 라이브러리는 `serenity`다 (ADR-0015).
 - **봇 입력 경로는 콘솔 · Discord · Slack 셋이다** (`ControlClient`, SIM001 §5.6, 2026-10-30). 명령은 "시나리오 실행"(`run` · `status` · `cancel`)이고, 명령 하나가 따라잡기 후 끝나는 실행 하나다. 동시에 온 요청은 대기열에 쌓이며, 넣기·꺼내기·취소는 핸들러가 원자적으로 한다 (adapter가 판단하지 않는다). 실행 간 오염은 userId에 `runKey`(runId 끝 8자)를 넣어 막는다. FDS 쪽에 실행 표시를 보게 하지 않는다.
 - **`sim-console`은 봇 제어 API의 클라이언트일 뿐이다.** 상태를 갖지 않고, Kafka·fake-pg에 직접 붙지 않으며, 규칙(409 등)을 따로 판단하지 않는다. 봇에 CORS를 열지 않고 Vite 프록시 + SSH 터널로 부른다. 콘솔이 하는 일은 전부 curl로도 할 수 있어야 한다 (SIM001 §5.4).
 - 봇의 시간·난수는 seed를 줄 수 있게 만든다. 같은 seed면 같은 거래열이 나와야 품질 리포트를 재현할 수 있다.

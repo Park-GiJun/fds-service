@@ -91,7 +91,7 @@ flowchart LR
 | 영속성 | **Exposed 1.5.x DSL** (`exposed-r2dbc`) | `TransactionPort`, 수동 SQL 마이그레이션. [ADR-0006](../adr/0006-persistence-exposed-r2dbc.md) |
 | Kafka | `spring-kafka` (Reactor Kafka 미사용, lab-server와 동일) | 수동 ack, concurrency ≤ 파티션 수, 키 `userId`, String + JSON. [ADR-0007](../adr/0007-event-schema-format.md), [ADR-0009](../adr/0009-kafka-client.md) |
 | 캐시/상태 | Redis: **Redisson** / 로컬: **Caffeine** | 프로필 저장소. Lua 미사용, `RBatch` 원자 모드로 갱신. Caffeine은 읽기 위주 데이터만. [ADR-0010](../adr/0010-redis-client.md) |
-| 시뮬레이터 | Rust, Cargo (Gradle 밖, Config 미연결). 크레이트는 미정 | [ADR-0015](../adr/0015-rust-for-simulation.md) (2026-11-01, ADR-0013을 대체) |
+| 시뮬레이터 | Rust, Cargo workspace (Gradle 밖, Config 미연결). `axum` · `tokio` · `sqlx` · `rdkafka` · `serenity` | [ADR-0015](../adr/0015-rust-for-simulation.md) (2026-11-01, ADR-0013을 대체) |
 | 시뮬레이션 콘솔 | React + Vite + TypeScript (npm, Gradle 밖) | 봇 제어 API 클라이언트. [ADR-0002 개정](../adr/0002-ktor-for-simulation.md) |
 | 디스커버리/설정 | Config Server (+ Spring Cloud Bus over Kafka로 refresh). **디스커버리 없음**: 고정 URL `fds.services.<svc>.url` | N100 메모리 예산 주의. [ADR-0008](../adr/0008-homeserver-infra.md), [ADR-0014](../adr/0014-no-service-discovery.md) |
 | APM | Pinpoint (홈서버에 기동되어 있음, **FDS가 첫 연동**) | 시뮬레이션 앱(Rust)에는 agent를 붙일 수 없음 (§7) |

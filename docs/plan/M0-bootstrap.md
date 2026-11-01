@@ -257,11 +257,12 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 >
 > **2026-11-01: fake-pg · traffic-bot을 둘 다 Rust로 만들기로 했다 (ADR-0015, 사용자 결정).** SIM001 §2~§7 동작 설계는 유효하다. 아래 Spring · Ktor 전제 항목은 기록이다.
 
-- [ ] ADR-0015 미정 항목 결정: 내부 구조, 저장소 배치, 크레이트(웹 · DB · Kafka · Discord), Rust 코드 컨벤션, 빌드 · 배포
+- [x] (2026-11-01) ADR-0015 구현 결정: `domain` + `app` 크레이트, `simulation/` workspace, `axum` · `tokio` · `sqlx` · `rdkafka` · `serenity`, Rust 컨벤션, `simulation/Dockerfile`. 남은 미정은 Slack · CI · 테스트 PostgreSQL 실행 방식
+- [ ] Kotlin 모듈 `simulation/{fake-pg,traffic-bot}` · JDA 버전 항목 · settings 등록 삭제 (Rust 구현 시작 전, ADR-0015)
+- [ ] `simulation/` workspace 생성과 `rdkafka` Windows 빌드 확인
 - [ ] fake-pg 재구현 (Rust, SIM001 §2.4 · §6 동작 설계는 유효)
 - [ ] traffic-bot 재구현 (Rust, SIM001 §2~§5)
 - [ ] contracts 스냅샷과 Rust 페이로드를 비교하는 테스트 (ADR-0015)
-- [ ] Rust 구현이 대체한 뒤 Kotlin 모듈 `simulation/{fake-pg,traffic-bot}` · JDA 버전 항목 · settings 등록 정리
 - [ ] 쓰지 않게 된 `fds.ktor-app` 플러그인 · 버전 카탈로그의 Ktor 항목 정리
 
 **종단 확인 순서 (2026-10-27, 사용자 결정).** 단계마다 앞 단계가 실제로 동작하는 것을 본 뒤 넘어간다. 봇 제어의 첫 클라이언트는 Discord다 (SIM001 §5.5)

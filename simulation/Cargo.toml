@@ -1,0 +1,17 @@
+[workspace]
+resolver = "3"
+members = [
+    "contracts",
+    "fake-pg/domain",
+    "fake-pg/app",
+    "traffic-bot/domain",
+    "traffic-bot/app",
+]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }

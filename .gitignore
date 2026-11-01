@@ -9,6 +9,9 @@ deploy/.env
 .kotlin/
 out/
 
+# ── Rust 빌드 산출물 ──
+target/
+
 # ── IDE / OS ──
 .idea/
 *.iml

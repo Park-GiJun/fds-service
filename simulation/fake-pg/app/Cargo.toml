@@ -1,0 +1,12 @@
+[package]
+name = "fake-pg"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+fake-pg-domain = { path = "../domain" }
+sim-contracts = { path = "../../contracts" }

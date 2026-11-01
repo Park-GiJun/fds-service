@@ -8,7 +8,7 @@ PostgreSQL, Redis, Kafka, Pinpoint가 홈서버(Intel N100, 32GB)에 이미 올�
 ### 실측 환경 (2026-10-16 Phase 0, 읽기 전용 점검)
 | 자원 | 사실 |
 |---|---|
-| Kafka | 컨테이너 `infra-kafka` (apache/kafka **4.4.0**, 2026-11-01 업그레이드, 이전 4.0.2. KRaft, broker 겸 controller). **브로커 1대 → RF 상한 1**. `auto.create.topics.enable=true`, 기본 `num.partitions=1`, retention 7일, `min.insync.replicas=1`. 접속은 내부 `kafka:9092`, 외부 `:9094`. 로그는 영속 볼륨 `infra_kafka_logs`(`/var/lib/kafka/data`)에 저장한다. **업그레이드 때 토픽 · 메시지 · 컨슈머 오프셋이 전부 삭제되어 복구할 수 없다.** retention 7일과 `min.insync.replicas`는 업그레이드 후 다시 확인하지 않았다 |
+| Kafka | 컨테이너 `infra-kafka` (apache/kafka **4.4.0**, 2026-11-01 업그레이드, 이전 4.0.2. KRaft, broker 겸 controller). **브로커 1대 → RF 상한 1**. `auto.create.topics.enable=true`, 기본 `num.partitions=1`, retention 7일, `min.insync.replicas=1`. 접속은 내부 `kafka:9092`, 외부 `:9094`. 로그는 영속 볼륨 `infra_kafka_logs`(`/var/lib/kafka/data`)에 저장한다. **업그레이드 때 토픽 · 메시지 · 컨슈머 오프셋이 전부 삭제되어 복구할 수 없다.** 2026-11-02 Jenkins 잡 `fds-service`로 `create-topics.sh`의 9개를 다시 만들었고, 파티션 수 · `retention.ms=604800000` · `min.insync.replicas=1`을 토픽별로 확인했다 |
 | PostgreSQL | `infra-postgres` (pgvector/pgvector:pg16). **`postgres` 롤이 없다.** CREATEDB 가능한 계정은 superuser 하나뿐 (`.env`의 `DB_ADMIN_USER`) |
 | Redis | `infra-redis` (redis 8, 호스트 6380, requirepass). 기존 키는 `orderbook:*`뿐이고, `fds:*`와 충돌하지 않는다 |
 | Pinpoint | 3.1.1 (서버 JDK 17). collector `pinpoint-collector`: 9991 agent, 9992 stat, 9993 span. 전용 Redis(6381)가 따로 있다 |

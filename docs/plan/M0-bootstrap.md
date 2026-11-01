@@ -266,19 +266,21 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [x] (2026-11-01) `rustfmt` · `clippy` 컴포넌트 설치
 - [x] (2026-11-01) Kotlin으로 진행했던 traffic-bot을 Rust로 이식: `sim-contracts`(envelope · `RunStartedV1` · `Scenario` · `SimulationPhase` · `UserId`, 스냅샷 비교 테스트), domain(`SimulationClock` · `RunRandom` · `IdempotencyKeys` · `Persona` · `PersonaSpecModel` · `RunSpecModel` · `RunStatus` · `EligibilityRule`), app(`application/echo` · `config` · `infrastructure/discord`). 기동 · 명령 등록 · Discord 연결 확인
 - [x] (2026-11-01) traffic-bot 테스트 삭제. Rust 테스트 코드는 계약 스냅샷 비교만 남긴다 (ADR-0015)
-- [ ] fake-pg 재구현 (Rust, SIM001 §2.4 · §6). 표는 `infra/db/fake-pg/V1__payment_ledger.sql`을 그대로 쓴다
+- [x] (2026-11-02) fake-pg 재구현 (Rust, SIM001 §2.4 · §6). 표는 `infra/db/fake-pg/V1__payment_ledger.sql`을 그대로 쓴다
   - [x] (2026-11-01) 구조 결정: 테스트 코드와 trait 없음, `DECLINED` 미구현 (SIM001 §8.0, ADR-0015). 아래 순서로 만든다
-  - [ ] domain: `LedgerState` · 같은 키 다른 본문 판정 · 미래 시각 판정 · `txnId`(ULID) · 마이크로초 절단 (`TransactionAuthorizedV1` · `TxnId`를 `sim-contracts`에 먼저 둔다, 아래 항목)
-  - [ ] DB: `sqlx` 런타임 쿼리 함수로 `payment_ledger` 조회 · 추가. env `FAKEPG_DB` · `DB_USERNAME` · `DB_PASSWORD`. 테스트용 PostgreSQL은 두지 않는다 (2026-11-01, ADR-0015). 쿼리와 제약은 아래 curl 확인에서 본다
-  - [ ] Kafka: `rdkafka` producer(`acks=all` · idempotence · `murmur2_random`, key = `userId`), 기동 시 토픽 파티션 수 검증, 레코드 timestamp 미지정 (SIM001 §2.5). 같은 키가 Java 클라이언트와 같은 파티션으로 가는지 확인한다. env `KAFKA_BOOTSTRAP_SERVERS`
-  - [ ] handler: §6.1 1~5단계, UNIQUE 위반 재조회 최대 3회
-  - [ ] `POST /v1/payments`: `Idempotency-Key` 필수, 원장 `AUTHORIZED → PUBLISHED`, 발행 ack 후 200, 같은 키 · 다른 본문 422, `approvedAt` 마이크로초 절단, 선택 필드 `simulatedApprovedAt`(미래면 거부) (SIM001 §6.1)
-  - [ ] curl로 확인: 같은 키 재요청이면 같은 `txnId`에 발행 1건, 토픽 레코드 1건, envelope가 contracts 스냅샷과 같다, 브로커를 내리면 503 후 복구하고 재시도하면 같은 `txnId`, 같은 키 병렬 요청에도 발행 판정 1건
+  - [x] (2026-11-02) domain: `LedgerState` · 같은 키 다른 본문 판정 · 미래 시각 판정 · `txnId`(ULID) · 마이크로초 절단 (`TransactionAuthorizedV1` · `TxnId`를 `sim-contracts`에 먼저 둔다, 아래 항목)
+  - [x] (2026-11-02) DB: `sqlx` 런타임 쿼리 함수로 `payment_ledger` 조회 · 추가. env `FAKEPG_DB` · `DB_USERNAME` · `DB_PASSWORD`. 테스트용 PostgreSQL은 두지 않는다 (2026-11-01, ADR-0015). 쿼리와 제약은 아래 curl 확인에서 본다
+  - [x] (2026-11-02) Kafka: `rdkafka` producer(`acks=all` · idempotence · `murmur2_random`, key = `userId`), 기동 시 토픽 파티션 수 검증, 레코드 timestamp 미지정 (SIM001 §2.5). 같은 키가 Java 클라이언트와 같은 파티션으로 가는지 확인한다. env `KAFKA_BOOTSTRAP_SERVERS`
+  - [x] (2026-11-02) handler: §6.1 1~5단계, UNIQUE 위반 재조회 최대 3회
+  - [x] (2026-11-02) `POST /v1/payments`: `Idempotency-Key` 필수, 원장 `AUTHORIZED → PUBLISHED`, 발행 ack 후 200, 같은 키 · 다른 본문 422, `approvedAt` 마이크로초 절단, 선택 필드 `simulatedApprovedAt`(미래면 거부) (SIM001 §6.1)
+  - [x] (2026-11-02) curl로 확인: 같은 키 재요청이면 같은 `txnId`에 발행 1건, 토픽 레코드 1건, envelope가 contracts 스냅샷과 같다, 브로커를 내리면 503 후 복구하고 재시도하면 같은 `txnId`, 같은 키 병렬 요청에도 발행 판정 1건
+    - (2026-11-02) 실제 DB · 브로커로 확인. 사용자 `u_smoke_1793551007_{a,b,c,d}` 기록과 레코드 4건이 남았다. 같은 키 재요청은 같은 `txnId`에 재발행 없음, 다른 금액 422, 미래 시각 400 + 기록 없음, 과거 `simulatedApprovedAt`은 마이크로초로 절단. 잘못된 브로커 주소로 503을 낸 뒤 정상 서버로 재시도하면 같은 `txnId`로 발행. 같은 키 병렬 8건은 전부 같은 `txnId`, 원장 2행, 레코드 1건. envelope 키가 스냅샷과 같고 `occurredAt = approvedAt`, 레코드 timestamp는 발행 시각. 파티션 4건이 Java murmur2를 Python으로 옮겨 계산한 값과 일치 (실제 Java 클라이언트로 재본 것은 아니다). UNIQUE 재조회 분기를 실제로 탔는지와 3회 초과 503은 확인하지 못했다
 - [ ] traffic-bot 재구현 (Rust, SIM001 §2~§5). domain 모델과 `/echo`는 이식했다
   - [ ] 봇 HTTP 클라이언트 결정 (ADR-0015에서 구현할 때 정하기로 했다)
   - [ ] 다음 순서로 만든다: 제어 API(§5.1) → 거래 생성 → 정답 · 실행 명세 발행(§5.3)
 - [x] (2026-11-01) `RunStartedV1` · `Scenario`를 Kotlin 스냅샷과 비교하는 테스트 (`simulation/contracts/tests/snapshots.rs`, ADR-0015)
-- [ ] `TransactionAuthorizedV1` · `GroundTruthRecordedV1`을 `sim-contracts`에 정의하고 스냅샷과 비교 (ADR-0015)
+- [x] (2026-11-02) `TransactionAuthorizedV1`을 `sim-contracts`에 정의하고 스냅샷과 비교 (ADR-0015)
+- [ ] `GroundTruthRecordedV1`을 `sim-contracts`에 정의하고 스냅샷과 비교 (ADR-0015)
 - [ ] 쓰지 않게 된 `fds.ktor-app` 플러그인 · 버전 카탈로그의 Ktor 항목 정리
 
 **종단 확인 순서 (2026-10-27, 사용자 결정).** 단계마다 앞 단계가 실제로 동작하는 것을 본 뒤 넘어간다. 봇 제어의 첫 클라이언트는 Discord다 (SIM001 §5.5)
@@ -291,8 +293,9 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [x] (2026-11-02) traffic-bot web 서버(19322): `POST /api/sim/echo` · `GET /api/sim/runs/current` (SIM001 §5.1)
 - [x] (2026-11-02) `lab-server`에 FDS 탭과 dashboard 중계 추가 (저쪽 커밋 `1a2f76b` · `719b08f` · `e4acf6d`, SIM001 §5.2 · §5.4). 공개 경로로 켤지는 미결정이다
 - [ ] 봇 제어 공개 경로 결정: SSH 터널 유지 / 중계 + 관리자 전용 + rate 상한 / 로그인만 (SIM001 §5.2)
-- [ ] 홈서버 토픽 재생성: 2026-11-01 Kafka 업그레이드로 토픽 · 메시지 · 오프셋이 전부 삭제됐다. Jenkins 잡 `fds-service`를 실행하면 `create-topics.sh`의 9개를 만든다
-- [ ] Jenkins 잡 활성화: `Jenkinsfile`을 push하고 Jenkins에서 설정을 다시 읽는다. 빌드 · 배포 단계는 Dockerfile과 compose를 만들 때 추가
+- [x] (2026-11-02) 홈서버 토픽 재생성: 2026-11-01 Kafka 업그레이드로 토픽 · 메시지 · 오프셋이 전부 삭제됐다. Jenkins 잡 `fds-service`를 실행하면 `create-topics.sh`의 9개를 만든다
+- [x] (2026-11-02) Jenkins 잡 활성화: `Jenkinsfile`을 push하고 Jenkins에서 설정을 다시 읽는다.
+- [ ] Jenkins 잡에 빌드 · 배포 단계 추가 (Dockerfile과 compose를 만들 때)
 - [ ] 로컬 `infra/compose.yaml`의 Kafka 이미지 4.0.2를 홈서버 4.4.0과 맞출지 확인
 - [ ] FDS 메모리 예산 재계산: 가용 메모리가 17.4GB에서 약 14GB로 줄었다 (ADR-0008)
 - [ ] 봇 제어 API 나머지 구현과 필드 이름 확정 (SIM001 §5.1 표). 지금은 `echo` · `runs/current`뿐이다

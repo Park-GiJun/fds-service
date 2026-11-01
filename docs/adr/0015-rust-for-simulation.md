@@ -19,12 +19,12 @@ fake-pg와 traffic-bot은 FDS 바깥 시스템이고, FDS와는 HTTP가 아니�
 ### 구현 결정 (2026-11-01, 사용자 결정)
 | 항목 | 결정 | 이유 · 기각한 대안 |
 |---|---|---|
-| 내부 구조 | 앱마다 **`domain` + `app` 크레이트**. `app`은 `application`(핸들러, 포트 trait)과 `infrastructure`(web, kafka, db, discord)로 나눈다. 대역이 필요한 경계만 trait로 둔다. fake-pg의 파일 구조와 trait 범위는 SIM001 §8.0에 있다 | Konsist를 쓸 수 없어 크레이트 경계로 의존 방향을 컴파일러가 강제한다. 기각: 앱당 크레이트 하나(리뷰로만 지킨다), Kotlin 헥사고날 그대로(앱 크기에 비해 코드가 많다) |
+| 내부 구조 | 앱마다 **`domain` + `app` 크레이트**. `app`은 `application`(핸들러)과 `infrastructure`(web, kafka, db, discord)로 나눈다. 테스트 대역을 두지 않으므로 포트 trait도 두지 않고 핸들러가 구현을 바로 쓴다(2026-11-01, 사용자 결정). fake-pg의 파일 구조는 SIM001 §8.0에 있다 | Konsist를 쓸 수 없어 크레이트 경계로 의존 방향을 컴파일러가 강제한다. 기각: 앱당 크레이트 하나(리뷰로만 지킨다), Kotlin 헥사고날 그대로(앱 크기에 비해 코드가 많다) |
 | 저장소 배치 | **`simulation/Cargo.toml` workspace 하나**. 계약은 공통 크레이트 `simulation/contracts`(`sim-contracts`)에 둔다 | 의존 버전과 계약 코드를 한 벌로 둔다. 기각: 루트 workspace, 앱마다 독립 |
 | 웹 · 런타임 · DB | **`axum` + `tokio` + `sqlx`**. sqlx는 컴파일 시 DB가 필요한 매크로 대신 런타임 쿼리 함수를 쓴다. 테스트용 PostgreSQL은 두지 않는다(2026-11-01, 사용자 결정). 쿼리와 제약은 실제 DB에 띄워 curl로 확인한다 | 기각: `tokio-postgres`(풀 · 매핑을 직접 맞춘다), `actix-web` |
 | Kafka 클라이언트 | **`rdkafka`**, `partitioner=murmur2_random`, `acks=all`, `enable.idempotence=true` | Java 클라이언트와 같은 키 → 파티션 매핑을 유지한다. C 라이브러리 빌드가 필요해 Windows 빌드를 가장 먼저 확인한다. **(2026-11-01 확인) `rdkafka` 0.39(librdkafka 2.12.1)는 `cmake-build` feature와 CMake로 Windows MSVC에서 빌드된다.** 기본 feature는 `configure` 실행이 실패한다(os error 193). 빌드 출력 경로가 길면 MSBuild `FTK1011`로 컴파일러 탐지가 실패한다. 평문 브로커라 `ssl`은 켜지 않는다. 기각: 순수 Rust 크레이트(idempotent producer가 필수 조건이다) |
 | Discord 라이브러리 | **`serenity`** | 자료가 많고 슬래시 명령을 바로 쓸 수 있다. 기각: `twilight`(조립 코드가 늘어난다) |
-| 코드 컨벤션 | `rustfmt`, `clippy -D warnings`, `tracing`, `thiserror`, `cargo test`(PostgreSQL 없이 실행한다). 테스트는 크레이트의 `tests/`에 두고 인라인 `#[cfg(test)] mod tests`는 쓰지 않는다(2026-11-01, 사용자 결정). 소스 주석 금지, 금액 정수(`i64`), 시각 UTC, 시크릿 로그 금지를 승계한다 | 기각: 도구 기본만 강제 |
+| 코드 컨벤션 | `rustfmt`, `clippy -D warnings`, `tracing`, `thiserror`, 테스트 코드는 계약 스냅샷 비교(`simulation/contracts/tests/`)만 둔다(2026-11-01, 사용자 결정). 앱 동작은 띄워서 curl과 Discord로 확인한다. 소스 주석 금지, 금액 정수(`i64`), 시각 UTC, 시크릿 로그 금지를 승계한다 | 기각: 도구 기본만 강제 |
 | 빌드 · 배포 | **`simulation/Dockerfile` 하나**, multi-stage + `ARG APP`. compose에 서비스로 넣는다 | 기각: 앱마다 Dockerfile, 구현 후로 미루기 |
 | Kotlin 모듈 정리 | **Rust 구현을 시작하기 전에 지운다.** 코드는 git 히스토리(8c0109f 등)에서 참고한다 | 경로가 겹치지 않고 빌드 설정이 단순하다. 그동안 실행할 봇은 없다. 기각: 앱별로 대체된 뒤 지우기 |
 

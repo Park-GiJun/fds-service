@@ -265,15 +265,15 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [ ] `simulation/Dockerfile`에 CMake · C++ 컴파일러를 넣는다
 - [x] (2026-11-01) `rustfmt` · `clippy` 컴포넌트 설치
 - [x] (2026-11-01) Kotlin으로 진행했던 traffic-bot을 Rust로 이식: `sim-contracts`(envelope · `RunStartedV1` · `Scenario` · `SimulationPhase` · `UserId`, 스냅샷 비교 테스트), domain(`SimulationClock` · `RunRandom` · `IdempotencyKeys` · `Persona` · `PersonaSpecModel` · `RunSpecModel` · `RunStatus` · `EligibilityRule`), app(`application/echo` · `config` · `infrastructure/discord`). 기동 · 명령 등록 · Discord 연결 확인
-- [x] (2026-11-01) traffic-bot 인라인 테스트를 크레이트 `tests/`로 분리 (ADR-0015). 테스트 31개 유지
+- [x] (2026-11-01) traffic-bot 테스트 삭제. Rust 테스트 코드는 계약 스냅샷 비교만 남긴다 (ADR-0015)
 - [ ] fake-pg 재구현 (Rust, SIM001 §2.4 · §6). 표는 `infra/db/fake-pg/V1__payment_ledger.sql`을 그대로 쓴다
-  - [x] (2026-11-01) 구조 결정: trait로 분리한 원장 · 발행, 제네릭 핸들러, `DECLINED` 미구현 (SIM001 §8.0). 아래 순서로 만든다
+  - [x] (2026-11-01) 구조 결정: 테스트 코드와 trait 없음, `DECLINED` 미구현 (SIM001 §8.0, ADR-0015). 아래 순서로 만든다
   - [ ] domain: `LedgerState` · 같은 키 다른 본문 판정 · 미래 시각 판정 · `txnId`(ULID) · 마이크로초 절단 (`TransactionAuthorizedV1` · `TxnId`를 `sim-contracts`에 먼저 둔다, 아래 항목)
-  - [ ] handler: §6.1 1~5단계 + 인메모리 대역 테스트 (같은 키 재요청, 발행 실패 후 재시도, `Duplicate` 재조회, 3회 초과 503)
   - [ ] DB: `sqlx` 런타임 쿼리 함수로 `payment_ledger` 조회 · 추가. env `FAKEPG_DB` · `DB_USERNAME` · `DB_PASSWORD`. 테스트용 PostgreSQL은 두지 않는다 (2026-11-01, ADR-0015). 쿼리와 제약은 아래 curl 확인에서 본다
   - [ ] Kafka: `rdkafka` producer(`acks=all` · idempotence · `murmur2_random`, key = `userId`), 기동 시 토픽 파티션 수 검증, 레코드 timestamp 미지정 (SIM001 §2.5). 같은 키가 Java 클라이언트와 같은 파티션으로 가는지 확인한다. env `KAFKA_BOOTSTRAP_SERVERS`
+  - [ ] handler: §6.1 1~5단계, UNIQUE 위반 재조회 최대 3회
   - [ ] `POST /v1/payments`: `Idempotency-Key` 필수, 원장 `AUTHORIZED → PUBLISHED`, 발행 ack 후 200, 같은 키 · 다른 본문 422, `approvedAt` 마이크로초 절단, 선택 필드 `simulatedApprovedAt`(미래면 거부) (SIM001 §6.1)
-  - [ ] curl로 확인: 같은 키 재요청이면 같은 `txnId`에 발행 1건, 토픽 레코드 1건, envelope가 contracts 스냅샷과 같다
+  - [ ] curl로 확인: 같은 키 재요청이면 같은 `txnId`에 발행 1건, 토픽 레코드 1건, envelope가 contracts 스냅샷과 같다, 브로커를 내리면 503 후 복구하고 재시도하면 같은 `txnId`, 같은 키 병렬 요청에도 발행 판정 1건
 - [ ] traffic-bot 재구현 (Rust, SIM001 §2~§5). domain 모델과 `/echo`는 이식했다
   - [ ] 봇 HTTP 클라이언트 결정 (ADR-0015에서 구현할 때 정하기로 했다)
   - [ ] 다음 순서로 만든다: 제어 API(§5.1) → 거래 생성 → 정답 · 실행 명세 발행(§5.3)
@@ -288,7 +288,11 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [ ] 2. traffic-bot → fake-pg 승인 1건 (`Idempotency-Key`, 발행 ack 후 200, 토픽에 레코드 1건)
 - [ ] 3. Discord로 시나리오 실행(`/sim run <시나리오>`) → 봇이 거래열을 fake-pg에 보내고 따라잡기 후 끝난다. 실행 중 두 번째 요청은 대기열에 쌓인다 (SIM001 §5.6)
 - [ ] 4. 이상 거래 → detection 평가 → `fds.alert.raised.v1` → alert-service 알림 수신. detection · alert 구현이 먼저 있어야 하고, 알림 adapter(Discord 등)는 F001 미결 #1에서 정한다
-- [ ] 5. `sim-console` 추가 (SIM001 §5.4, ADR-0002 개정 2026-10-20): React + Vite + TypeScript, 봇 제어 API 클라이언트. **봇 제어 API가 먼저 있어야 한다.** 순서는 fake-pg 마무리 → 봇 제어 API → Discord 제어(SIM001 §5.5) → 콘솔 (2026-10-27). 스캐폴드할 때 `.gitignore`에 `node_modules`·`dist`를 넣는다
+- [x] (2026-11-02) traffic-bot web 서버(19322): `POST /api/sim/echo` · `GET /api/sim/runs/current` (SIM001 §5.1)
+- [x] (2026-11-02) `lab-server`에 FDS 탭과 dashboard 중계 추가 (저쪽 커밋 `1a2f76b` · `719b08f` · `e4acf6d`, SIM001 §5.2 · §5.4). 제어 경로를 SSH 터널에서 dashboard 중계로 바꿨다
+- [ ] 봇 제어 API 나머지 구현과 필드 이름 확정 (SIM001 §5.1 표). 지금은 `echo` · `runs/current`뿐이다
+- [ ] 봇 배포: dashboard와 같은 Docker 네트워크에 두고, `lab-server` Secret에 `TRAFFIC_BOT_URL` 설정
+- [ ] 5. 봇 제어 화면 종단 확인 (SIM001 §5.4). 이전 계획: `sim-console` (ADR-0002 개정 2026-10-20): React + Vite + TypeScript, 봇 제어 API 클라이언트. **봇 제어 API가 먼저 있어야 한다.** 순서는 fake-pg 마무리 → 봇 제어 API → Discord 제어(SIM001 §5.5) → 콘솔 (2026-10-27). 스캐폴드할 때 `.gitignore`에 `node_modules`·`dist`를 넣는다
 - [ ] Slack adapter (`inbound/slack`). 순서 · 연결 방식은 SIM001 §5.6 미결
 
 **구현 기록: Ktor 구현 (코드 없음, git 히스토리 `c3cd0cd` 이전).** 할 일 목록이 아니다. Rust 구현의 할 일은 위 체크리스트만 본다. 아래는 확인한 사실과 비교 기준으로 남긴다. `(미완)`은 Ktor 구현에서 끝내지 못한 항목이다

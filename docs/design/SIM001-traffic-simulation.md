@@ -149,6 +149,18 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 | `POST /api/sim/runs/{runId}/injections` | 실시간 구간 즉석 주입 (데모용). 정답도 발행한다 |
 | `POST /api/sim/runs/{runId}/stop` | 정지 |
 | `GET /api/sim/runs/current` | 지금 메모리에 있는 실행(도는 중이거나 마지막에 끝난 것) 하나. 없으면 404. 콘솔이 화면을 다시 띄울 때 `runId` 없이 다시 읽는 용도다 (§5.4, 2026-10-26) |
+| `POST /api/sim/echo` | 연결 확인용 (2026-11-02). 본문 `{"message": "..."}`을 그대로 돌려준다. Discord `/echo`와 같은 핸들러를 부른다 |
+
+- (2026-11-02) 지금 구현된 것은 `POST /api/sim/echo`와 `GET /api/sim/runs/current`다. 거래 생성이 아직 없어 실행이 생기지 않으므로 `current`는 항상 404다. 나머지 경로는 거래 생성과 함께 만든다.
+- (2026-11-02) **필드 이름.** `lab-server` FDS 탭이 이미 아래 이름을 쓴다. 저쪽도 짐작한 이름이라 아직 확정이 아니다. 봇을 만들 때 이 표에서 시작하고, 다르게 정하면 저쪽 `FdsPage.kt`를 함께 고친다.
+
+| 경로 | 필드 |
+|---|---|
+| `POST /api/sim/runs` 요청 | `seed` · `userCount` · `catchUpTps` · `stopAfterCatchUp` · `scenarioQuantities`(시나리오 이름 → 수량) |
+| `PATCH …/rate` 요청 | `rate` |
+| `POST …/injections` 요청 | `scenario` |
+| 실행 응답 (`GET …/runs/current`) | `runId` · `status` · `phase` |
+| 2xx가 아닌 응답 | 화면에 보일 문구를 `message`나 `error`에 담는다. 없으면 dashboard가 상태 코드만 보여 준다 |
 
 - 실행 시작 요청에 `stopAfterCatchUp`(기본 false)을 줄 수 있다. 켜면 따라잡기가 끝나는 순간 실행을 `COMPLETED`로 끝낸다 (품질 실행용). 실시간 구간에 영향만 주는 값이라 실행 명세에는 싣지 않는다.
 - **동시에 실행은 하나만** 허용한다. 실행 상태는 메모리에만 둔다. 봇이 재시작하면 같은 seed로 다시 돌린다.
@@ -158,7 +170,13 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 - **결제 실패 처리 (2026-10-26)**: fake-pg가 503을 돌려주거나 timeout이 나면 **같은 `Idempotency-Key`로** `sim.retry.*`(횟수 · 지수 백오프)만큼 다시 보낸다. 키가 같으므로 fake-pg가 결과를 하나로 묶는다 (§6.1). 재시도를 다 쓰면 그 거래를 건너뛰지 않고 **실행을 `FAILED`로 끝낸다.** 건너뛰면 실행 명세와 실제 거래열이 어긋나 같은 seed의 리포트가 달라진다. 400 · 422처럼 재시도해도 결과가 같은 응답은 봇 버그이므로 다시 보내지 않고 바로 `FAILED`로 끝낸다. `FAILED` 실행은 품질 리포트의 기준으로 쓰지 않고, 같은 seed로 다시 돌린다. 이미 승인된 거래의 정답은 그대로 발행한다.
 
 ### 5.2 접근 경로
-봇은 FDS 바깥이라 gateway 뒤에 두지 않는다. 호스트에 포트를 노출하지 않고(ADR-0008), **SSH 터널로만 접근**한다. 시뮬레이션 콘솔(§5.4)도 같은 터널을 쓴다.
+봇은 FDS 바깥이라 gateway 뒤에 두지 않는다. 호스트에 포트를 노출하지 않는다(ADR-0008).
+
+**(2026-11-02, 사용자 결정) 제어 경로는 `lab-server` dashboard 중계다.** 브라우저 → `lab-server` nginx → dashboard `/dash-api/fds/**` → `TRAFFIC_BOT_URL`의 봇 19322. 이전의 "SSH 터널로만 접근"을 대체한다.
+- 로그인한 사용자는 `lab-server` 공개 주소에서 시뮬레이션을 제어할 수 있다. 시뮬레이션 트래픽과 공유 인프라 부하를 만들 수 있는 권한이 `lab-server` 로그인에 묶인다.
+- 봇은 dashboard가 닿는 Docker 네트워크에 있어야 한다. 어느 네트워크를 쓸지는 봇 배포(`deploy/docker-compose.yml`)를 만들 때 정한다.
+- 인증은 `lab-server` 쪽이 맡고 봇 자체에는 인증이 없다. 그래서 봇 포트를 호스트에 열면 안 된다.
+- curl로 직접 부를 때는 SSH 터널을 그대로 쓸 수 있다.
 
 ### 5.3 실행 명세 (`sim.run.started.v1`)
 - 실행을 시작하면 봇이 명세를 **`sim.run.started.v1`**(key = `runId`, 파티션 1)에 발행한다. 품질 리포트는 정답·알림과 함께 이 토픽을 읽는다 (§7.2).
@@ -168,6 +186,8 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 - 기각: 봇 API에서만 조회(재시작하면 사라진다), 정답 레코드마다 명세 싣기(중복이 너무 크다).
 
 ### 5.4 시뮬레이션 콘솔 (`simulation/sim-console`, 2026-10-20)
+> **(2026-11-02, 사용자 결정) 프론트는 이 저장소가 아니라 `lab-server`에서 개발한다.** `lab-server`의 FDS 탭(`frontend/.../page/FdsPage.kt`, 중계 `backend/dashboard/.../fds/FdsWebAdapter.kt`)이 콘솔 역할을 한다. 아래 React · Vite · `simulation/sim-console` · 프록시 그림은 기록이다. 경로는 §5.2다. 제어 API의 클라이언트일 뿐이고 상태를 갖지 않으며 봇에 CORS를 열지 않는다는 규칙은 그대로다.
+
 봇을 화면에서 돌리는 React + Vite + TypeScript SPA다 (ADR-0002 개정). (2026-10-27) Discord 클라이언트(§5.5)를 먼저 만들고 콘솔은 그다음에 붙인다. **§5.1 제어 API의 클라이언트일 뿐**이라 콘솔이 할 수 있는 일은 전부 curl로도 할 수 있다.
 
 ```
@@ -319,7 +339,7 @@ fake-pg는 **결제를 받아 승인하고 이벤트를 정직하게 내보내�
 |---|---|---|
 | 이벤트 중복 발행 | detection 멱등(`processed`), alert-service UNIQUE | detection·alert 통합 테스트에서 같은 envelope를 토픽에 두 번 넣는다 (F001 §11) |
 | 사용자 내 순서 뒤바뀜 | F001 §5.5 "순서가 뒤바뀐 이벤트" | detection 통합 테스트에서 `approvedAt`이 거꾸로 된 레코드를 직접 넣는다 (F001 §11) |
-| 응답 지연 | 봇의 타임아웃 · 같은 키 재시도 | fake-pg 테스트(같은 키 재요청이면 같은 `txnId`, 발행 실패 후 재시도)와 봇 테스트로 확인한다 |
+| 응답 지연 | 봇의 타임아웃 · 같은 키 재시도 | fake-pg를 띄워 curl로 확인한다(같은 키 재요청이면 같은 `txnId`, 발행 실패 후 재시도) |
 | 승인 거절 | 거절 결제는 이벤트 · 정답이 없음 | 거절 규칙을 두지 않는다. 계약에 맞는 요청은 항상 승인한다 (아래) |
 
 - 이 테스트들은 FDS 쪽에서 레코드를 직접 만들어 넣으므로 fake-pg를 거칠 때보다 재현이 정확하다. 장애 주입은 원래도 동시성 때문에 seed로 재현되지 않아 품질 실행에서 쓰지 않았다.
@@ -404,18 +424,15 @@ simulation/fake-pg/
 │     ├─ model.rs                  결제 요청 값, approvedAt 마이크로초 절단
 │     ├─ ledger.rs                 EntryType · LedgerEntry · LedgerState::of(기록들)
 │     └─ txn_id.rs                 (밀리초, 80비트 난수) → pg_<ULID>
-├─ domain/tests/
-├─ app/src/
-│  ├─ main.rs · lib.rs · config.rs
-│  ├─ application/payment/
-│  │  ├─ command.rs                AuthorizePaymentCommand · AuthorizePaymentResult
-│  │  ├─ handler.rs                §6.1 1~5단계, 재시도 최대 3회
-│  │  └─ port.rs                   PaymentLedger · PaymentEventPublisher · 시계 · 난수 trait
-│  └─ infrastructure/
-│     ├─ web/payment/              POST /v1/payments, DTO, 오류 → HTTP 변환
-│     ├─ db/payment_ledger.rs      sqlx 조회 · 추가
-│     └─ kafka/                    rdkafka producer, 기동 시 파티션 수 검증
-└─ app/tests/                      인메모리 대역으로 핸들러 · 라우트 테스트
+└─ app/src/
+   ├─ main.rs · lib.rs · config.rs
+   ├─ application/payment/
+   │  ├─ command.rs                AuthorizePaymentCommand · AuthorizePaymentResult
+   │  └─ handler.rs                §6.1 1~5단계, 재시도 최대 3회
+   └─ infrastructure/
+      ├─ web/payment/              POST /v1/payments, DTO, 오류 → HTTP 변환
+      ├─ db/payment_ledger.rs      sqlx 조회 · 추가
+      └─ kafka/                    rdkafka producer, 기동 시 파티션 수 검증
 ```
 
 | 위치 | 맡는 일 |
@@ -426,8 +443,8 @@ simulation/fake-pg/
 | db | SQL 실행, UNIQUE 위반을 `LedgerError::Duplicate`로 변환 |
 | kafka | envelope 직렬화, key = `userId`, ack 대기 |
 
-- **원장과 발행을 trait로 분리한다.** 테스트용 PostgreSQL이 없으므로(ADR-0015) §6.1 흐름은 인메모리 대역으로 검증한다. `Duplicate`를 돌려주는 대역으로 동시 요청의 재조회 분기와 3회 초과 503도 확인한다. 실제 SQL과 제약 이름은 curl로 확인한다.
-- **핸들러는 제네릭이다** (`PaymentCommandHandler<L, P, C, R>`). `async-trait`을 쓰지 않는다. 조립부에 타입 별칭을 둔다.
+- **테스트 코드와 trait를 두지 않는다 (2026-11-01, ADR-0015).** 핸들러는 원장 · 발행 구현을 바로 쓰고, 시계와 난수도 핸들러에서 부른다. domain은 그대로 값으로 받는다.
+- §6.1 흐름은 띄워서 확인한다: 같은 키 재요청은 curl, 발행 실패 후 재시도는 브로커를 내린 뒤 curl, 동시 요청은 curl 병렬 실행. 3회 초과 503은 재현 수단이 없어 코드 리뷰로 본다.
 - `Idempotency-Key`는 36자인지 먼저 본다. `Uuid::parse_str`은 하이픈 없는 32자 · 중괄호 · URN 형식도 받는다.
 - 조회와 추가는 각각 SQL 한 문장이라 풀에 바로 실행하고 트랜잭션을 열지 않는다.
 - `TransactionAuthorizedV1` · `TxnId` · 토픽 상수는 `sim-contracts`에 둔다. `eventId`는 UUID v7이다.

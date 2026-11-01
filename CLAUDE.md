@@ -136,7 +136,7 @@ fds-service/
 ├─ gradle/libs.versions.toml  버전은 여기 한 곳에서만 관리
 ├─ platform/                  config-server · api-gateway
 ├─ services/<svc>/{domain,app}
-├─ simulation/                fake-pg · traffic-bot (Rust workspace, {domain,app}) · contracts (Rust 계약) · quality-report (일회성 CLI) · sim-console (React)
+├─ simulation/                fake-pg · traffic-bot (Rust workspace, {domain,app}) · contracts (Rust 계약) · quality-report (일회성 CLI)
 ├─ libs/                      kernel · shared · contracts
 ├─ config-repo/               Config Server 백엔드 (application.yml = 공통, <svc>.yml = 포트/DB/group-id)
 ├─ infra/                     init-databases.sql · db/<svc>/V*.sql · kafka/create-topics.sh · compose.yaml(로컬 개발 + 품질 실행, SIM001 §7.5)
@@ -156,7 +156,7 @@ fds-service/
 | `fake-pg` | 19320 | `fds_fakepg` | 가짜 결제 승인, `payment.transaction.authorized.v1` 발행 |
 | `traffic-bot` | 19322 | - | 가상 사용자·거래 생성, 이상 시나리오 주입, 정답 발행 |
 | `quality-report` | - | - | 일회성 CLI. 정답과 `fds.alert.raised.v1`을 맞춰 품질 리포트 작성 (상주하지 않음, SIM001 §7) |
-| `sim-console` | - | - | 봇 제어 화면 (React SPA). 사용자 PC에서 Vite dev로 띄우고 홈서버에 배포하지 않는다 (SIM001 §5.4) |
+| 봇 제어 화면 | - | - | **`lab-server/frontend`에서 개발한다** (2026-11-02). 이 저장소에는 프론트를 두지 않는다 (SIM001 §5.4) |
 
 - **서비스를 쉽게 늘리지 않는다.** N100 홈서버라 JVM 하나가 곧 메모리 예산이다. 새 기능은 먼저 기존 서비스 중 어디에 속하는지 본다.
 - `fake-pg`와 `traffic-bot`은 **FDS 바깥 시스템**이다. Config Server에 붙이지 않는다. FDS 서비스가 이 둘을 HTTP로 호출하지 않는다.
@@ -205,7 +205,7 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 - 봇의 금액 분포는 페르소나별 log-normal이다. 시나리오와 rate는 제어 API로 바꿀 수 있게 한다.
 - **봇 제어의 첫 클라이언트는 Discord이고 `sim-console`은 그다음이다** (SIM001 §5.5, 2026-10-27). Discord 어댑터도 명령을 커맨드로 바꿔 application을 부르는 일만 한다. 봇 토큰은 env `DISCORD_BOT_TOKEN`으로만 받고 로그에 남기지 않는다. 명령은 슬래시 명령이고 라이브러리는 `serenity`다 (ADR-0015).
 - **봇 입력 경로는 콘솔 · Discord · Slack 셋이다** (`ControlClient`, SIM001 §5.6, 2026-10-30). 명령은 "시나리오 실행"(`run` · `status` · `cancel`)이고, 명령 하나가 따라잡기 후 끝나는 실행 하나다. 동시에 온 요청은 대기열에 쌓이며, 넣기·꺼내기·취소는 핸들러가 원자적으로 한다 (adapter가 판단하지 않는다). 실행 간 오염은 userId에 `runKey`(runId 끝 8자)를 넣어 막는다. FDS 쪽에 실행 표시를 보게 하지 않는다.
-- **`sim-console`은 봇 제어 API의 클라이언트일 뿐이다.** 상태를 갖지 않고, Kafka·fake-pg에 직접 붙지 않으며, 규칙(409 등)을 따로 판단하지 않는다. 봇에 CORS를 열지 않고 Vite 프록시 + SSH 터널로 부른다. 콘솔이 하는 일은 전부 curl로도 할 수 있어야 한다 (SIM001 §5.4).
+- **봇 제어 화면(`lab-server/frontend`)은 봇 제어 API의 클라이언트일 뿐이다.** 상태를 갖지 않고, Kafka·fake-pg에 직접 붙지 않으며, 규칙(409 등)을 따로 판단하지 않는다. 봇에 CORS를 열지 않고 `lab-server` dashboard(`/dash-api/fds/**`)가 중계한다 (SIM001 §5.2). 봇에는 인증이 없으므로 포트를 호스트에 열지 않는다. 화면이 하는 일은 전부 curl로도 할 수 있어야 한다 (SIM001 §5.4).
 - 봇의 시간·난수는 seed를 줄 수 있게 만든다. 같은 seed면 같은 거래열이 나와야 품질 리포트를 재현할 수 있다.
 - 콜드스타트는 **가상 시계 따라잡기**로 푼다: `T0 − 90일`에서 출발해 현재를 따라잡고(`CATCH_UP`) 실시간(`REALTIME`)으로 바뀐다. 가상 시계는 벽시계를 앞지르지 않는다 (`docs/design/SIM001-traffic-simulation.md`).
 - Kafka 레코드 timestamp는 **발행 시각 그대로** 둔다. `approvedAt`을 넣으면 보존 7일 때문에 과거 거래가 바로 삭제 대상이 된다.

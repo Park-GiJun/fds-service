@@ -18,7 +18,7 @@
 ```mermaid
 flowchart LR
   DSC["Discord<br/>(봇 제어 명령, 첫 클라이언트)"]
-  CON["sim-console<br/>(React, 사용자 PC, Discord 다음)"]
+  CON["봇 제어 화면<br/>(lab-server FDS 탭)"]
 
   subgraph SIM["시뮬레이션 영역 (MSA 외부 시스템 역할, Rust)"]
     BOT["traffic-bot<br/>코루틴 + 스케줄러"]
@@ -43,7 +43,7 @@ flowchart LR
   end
 
   DSC -- "제어 명령 (봇이 여는 연결)" --> BOT
-  CON -- "제어 API (SSH 터널)" --> BOT
+  CON -- "제어 API (lab-server dashboard 중계)" --> BOT
   BOT -- "HTTP 결제 요청" --> PG
   BOT -. "sim.ground-truth.recorded.v1" .-> K
   PG -- "payment.transaction.authorized.v1" --> K
@@ -69,7 +69,7 @@ flowchart LR
 | `alert-service` | Spring Boot WebFlux + Coroutines | 알림 케이스 저장, 중복 억제, 발송, 운영자 피드백 | PG `fds_alert` | O |
 | `fake-pg` | Rust (ADR-0015) | 결제 승인 흉내, 승인 이벤트 발행 | PG `fds_fakepg` | X (외부 시스템 역할) |
 | `traffic-bot` | Rust (ADR-0015) | 가상 사용자·거래 생성, 이상 시나리오 주입, 정답 발행 | 메모리 (DB 없음) | X |
-| `sim-console` | React + Vite + TypeScript | 봇 제어 화면. 봇 제어 API의 클라이언트일 뿐이고 사용자 PC에서 띄운다 ([SIM001 §5.4](../design/SIM001-traffic-simulation.md)) | 없음 | X (홈서버에 배포하지 않음) |
+| 봇 제어 화면 | `lab-server` FDS 탭 (Kotlin/JS) | 봇 제어 API의 클라이언트일 뿐이다. 이 저장소에 두지 않고 `lab-server`에서 개발 · 배포한다 ([SIM001 §5.2 · §5.4](../design/SIM001-traffic-simulation.md)) | 없음 | `lab-server` 배포에 포함 |
 
 서비스 디스커버리(Eureka)는 쓰지 않는다. 서비스 주소는 설정 `fds.services.<svc>.url`(compose 서비스 이름 + 포트)로 준다 ([ADR-0014](../adr/0014-no-service-discovery.md), 2026-10-29).
 
@@ -137,7 +137,7 @@ fds-service/
 ├── gradle/libs.versions.toml    # version catalog
 ├── platform/{config-server, api-gateway}
 ├── services/{detection-service, alert-service}/{domain, app}
-├── simulation/{fake-pg, traffic-bot, quality-report, sim-console}   # quality-report: 일회성 CLI (상주 서비스 아님) / sim-console: React, npm (Gradle 밖)
+├── simulation/{fake-pg, traffic-bot, contracts, quality-report}   # Rust workspace (Gradle 밖) / quality-report: 일회성 CLI (상주 서비스 아님)
 ├── libs/{kernel, shared, contracts}   # kernel: 예외 카테고리(순수) / shared: 기술 공통(TransactionPort …) / contracts: 토픽·페이로드·공유 값 타입
 ├── config-repo/                 # Config Server git backend (search-paths)
 ├── infra/{init-databases.sql, db/<service>/V*.sql, kafka/create-topics.sh, compose.yaml(로컬 개발 + 품질 실행)}
@@ -179,7 +179,7 @@ fds-service/
 | 마일스톤 | 내용 | 완료 기준 |
 |---|---|---|
 | M0 | 저장소 골격, build-logic, version catalog, **fake-pg(결제 승인 · 이벤트 발행, M1에서 앞당김)**, config/gateway 기동, Pinpoint agent 연동 확인 | curl 결제 → 승인 이벤트가 토픽에 쌓임. 빈 서비스들이 Config를 읽고 gateway가 고정 URL로 라우팅하고, Pinpoint에 trace가 보임 |
-| M1 | traffic-bot · 제어 API · Discord 제어 → sim-console ([SIM001](../design/SIM001-traffic-simulation.md)) | 봇이 90일 따라잡기 후 실시간으로 전환하며 `payment.transaction.authorized.v1`이 쌓임. 같은 seed면 같은 거래열 |
+| M1 | traffic-bot · 제어 API · Discord 제어 → `lab-server` FDS 탭 연결 ([SIM001](../design/SIM001-traffic-simulation.md)) | 봇이 90일 따라잡기 후 실시간으로 전환하며 `payment.transaction.authorized.v1`이 쌓임. 같은 seed면 같은 거래열 |
 | M2 | detection-service: 프로필 + R-AMT-001 | 주입한 SPIKE 시나리오가 `fds.alert.raised.v1`로 나옴 |
 | M3 | alert-service: 케이스 저장 + 중복 억제 + NotificationPort(Logging adapter) | 알림 1건 = 케이스 1건 (재처리해도 중복 없음) |
 | M4 | R-AMT-002(robust z), cold-start, 품질 리포트 | 시나리오별 precision/recall 리포트 |

@@ -262,13 +262,13 @@ Discord도 콘솔과 같은 위치다: **§5.1 제어 API의 클라이언트일 
 | 기록(`entry_type`) | 뜻 |
 |---|---|
 | `AUTHORIZED` | 승인 판정, `txnId` 발급. 아직 발행 ack를 받지 못했다 |
-| `DECLINED` | 거절 판정. 이벤트 없음 |
+| `DECLINED` | 거절 판정. 이벤트 없음. 스키마에만 있고 쓰지 않는다 (§6.2) |
 | `PUBLISHED` | 발행 ack를 받았다 |
 
 | 단계 | 동작 |
 |---|---|
-| 1 | `Idempotency-Key`로 원장 조회. 기록이 있는데 요청의 `userId`·금액·통화가 기록과 다르면 422 `IDEMPOTENCY_KEY_MISMATCH` (아래). `PUBLISHED`가 있으면 그 `txnId`로 200 (재발행 없음). `DECLINED`가 있으면 402 |
-| 2 | 판정 기록이 없으면 승인/거절 판정(지금은 항상 승인, §6.2). 거절이면 `DECLINED`를 추가하고 402 (이벤트 없음) |
+| 1 | `Idempotency-Key`로 원장 조회. 기록이 있는데 요청의 `userId`·금액·통화가 기록과 다르면 422 `IDEMPOTENCY_KEY_MISMATCH` (아래). `PUBLISHED`가 있으면 그 `txnId`로 200 (재발행 없음) |
+| 2 | 판정 기록이 없으면 승인한다. 거절 규칙은 없다 (§6.2) |
 | 3 | 승인이면 새 `txnId`(`pg_<ULID>`)와 `approvedAt`으로 `AUTHORIZED`를 추가. 이미 `AUTHORIZED`만 있으면(이전 시도가 발행 중 실패) **그 기록의 `txnId`·`approvedAt`을 재사용** |
 | 4 | `payment.transaction.authorized.v1` 발행, ack 대기. 실패하면 503 `PG_UNAVAILABLE` (`AUTHORIZED`만 남아 재시도 때 3에서 재사용) |
 | 5 | `PUBLISHED`를 추가하고 200 |
@@ -323,7 +323,7 @@ fake-pg는 **결제를 받아 승인하고 이벤트를 정직하게 내보내�
 | 승인 거절 | 거절 결제는 이벤트 · 정답이 없음 | 거절 규칙을 두지 않는다. 계약에 맞는 요청은 항상 승인한다 (아래) |
 
 - 이 테스트들은 FDS 쪽에서 레코드를 직접 만들어 넣으므로 fake-pg를 거칠 때보다 재현이 정확하다. 장애 주입은 원래도 동시성 때문에 seed로 재현되지 않아 품질 실행에서 쓰지 않았다.
-- **승인 판정 (2026-10-23 결정)**: 계약에 맞는 요청은 **항상 승인**한다. 거절 규칙은 두지 않는다. `DECLINED` 기록과 402 응답은 원장 스키마(홈서버 V1 적용 완료)와 §6.1에 남지만 지금은 쓰이지 않는다.
+- **승인 판정 (2026-10-23 결정)**: 계약에 맞는 요청은 **항상 승인**한다. 거절 규칙은 두지 않는다. `DECLINED`는 원장 스키마(홈서버 V1 적용 완료)에만 남기고 코드에 넣지 않는다(2026-11-01). 402 응답도 없다. 원장에서 모르는 `entry_type`을 읽으면 오류로 처리한다.
 - **인위적 서버 장애를 두지 않는다 (2026-11-01 결정, 사용자).** 이전 설계의 상시 0.1% 503(`fake-pg.failure-rate`)은 지웠다. 503 `PG_UNAVAILABLE`은 실제 실패일 때만 나간다: 발행 실패(§6.1 4단계), UNIQUE 재시도 초과(§6.1). 봇의 같은 키 재시도(§5.1)는 이 실패와 timeout 때문에 그대로 둔다.
 
 ## 7. 품질 리포트
@@ -393,6 +393,44 @@ fake-pg는 **결제를 받아 승인하고 이벤트를 정직하게 내보내�
 > **(2026-11-01) Superseded by [ADR-0015](../adr/0015-rust-for-simulation.md).** 두 앱은 Rust로 만들고 내부 구조는 ADR-0015 구현 결정 표를 따른다. 아래 ADR-0013 안내와 §8.1 ~ §8.3은 기록이다. §8.1의 domain 모델 · 타입 표와 `RunRandom` 난수 규칙은 참고한다. Rust에서 달라진 점: 시각은 `chrono::DateTime<Utc>`, 난수는 크레이트 버전에 영향받지 않게 직접 구현한 `SplitMix64`, `IdempotencyKeys`는 nil 네임스페이스 UUID v3 (Kotlin `nameUUIDFromBytes`와 값이 다르다. 실행마다 runId가 달라 호환이 필요 없다), `index` · `sequence`는 부호 없는 정수라 음수 검사가 없다.
 >
 > **(2026-10-27) Superseded by [ADR-0013](../adr/0013-spring-hexagonal-for-simulation.md).** 두 앱은 Spring Boot + 헥사고날(`simulation/<app>/{domain,app}`)로 다시 만들고, 구조·네이밍은 CLAUDE.md "서비스 내부 구조"를 따른다. 아래 §8.1 패키지 트리 · §8.2 레이어 규칙 · §8.3은 Ktor 구현의 기록이다. §8.1의 domain 모델 · 타입 표와 `RunRandom` 난수 규칙은 새 구조의 domain에서 참고한다.
+
+### 8.0 fake-pg 구조 (Rust, 2026-11-01 결정)
+
+```
+simulation/fake-pg/
+├─ domain/src/                     I/O · 시계 · 난수를 직접 부르지 않는다
+│  ├─ error.rs
+│  └─ payment/
+│     ├─ model.rs                  결제 요청 값, approvedAt 마이크로초 절단
+│     ├─ ledger.rs                 EntryType · LedgerEntry · LedgerState::of(기록들)
+│     └─ txn_id.rs                 (밀리초, 80비트 난수) → pg_<ULID>
+├─ domain/tests/
+├─ app/src/
+│  ├─ main.rs · lib.rs · config.rs
+│  ├─ application/payment/
+│  │  ├─ command.rs                AuthorizePaymentCommand · AuthorizePaymentResult
+│  │  ├─ handler.rs                §6.1 1~5단계, 재시도 최대 3회
+│  │  └─ port.rs                   PaymentLedger · PaymentEventPublisher · 시계 · 난수 trait
+│  └─ infrastructure/
+│     ├─ web/payment/              POST /v1/payments, DTO, 오류 → HTTP 변환
+│     ├─ db/payment_ledger.rs      sqlx 조회 · 추가
+│     └─ kafka/                    rdkafka producer, 기동 시 파티션 수 검증
+└─ app/tests/                      인메모리 대역으로 핸들러 · 라우트 테스트
+```
+
+| 위치 | 맡는 일 |
+|---|---|
+| web | 헤더와 본문을 커맨드로 변환, `Idempotency-Key` 형식 검사, 오류를 400 · 422 · 503으로 변환 |
+| handler | 원장 조회 → 판단 → 기록 → 발행 ack → 기록 순서 |
+| domain | 원장 상태 계산, 같은 키 · 다른 본문 판정, `simulatedApprovedAt` 미래 시각 판정, `txnId` 생성 |
+| db | SQL 실행, UNIQUE 위반을 `LedgerError::Duplicate`로 변환 |
+| kafka | envelope 직렬화, key = `userId`, ack 대기 |
+
+- **원장과 발행을 trait로 분리한다.** 테스트용 PostgreSQL이 없으므로(ADR-0015) §6.1 흐름은 인메모리 대역으로 검증한다. `Duplicate`를 돌려주는 대역으로 동시 요청의 재조회 분기와 3회 초과 503도 확인한다. 실제 SQL과 제약 이름은 curl로 확인한다.
+- **핸들러는 제네릭이다** (`PaymentCommandHandler<L, P, C, R>`). `async-trait`을 쓰지 않는다. 조립부에 타입 별칭을 둔다.
+- `Idempotency-Key`는 36자인지 먼저 본다. `Uuid::parse_str`은 하이픈 없는 32자 · 중괄호 · URN 형식도 받는다.
+- 조회와 추가는 각각 SQL 한 문장이라 풀에 바로 실행하고 트랜잭션을 열지 않는다.
+- `TransactionAuthorizedV1` · `TxnId` · 토픽 상수는 `sim-contracts`에 둔다. `eventId`는 UUID v7이다.
 
 ### 8.1 결정: 헥사고날 대신 MVC식 가벼운 레이어
 FDS 서비스의 헥사고날 + CQRS(포트, UseCase, Command/Result DTO, domain 모듈 분리)는 시뮬레이션 앱에 쓰지 않는다.

@@ -267,6 +267,9 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [x] (2026-11-01) Kotlin으로 진행했던 traffic-bot을 Rust로 이식: `sim-contracts`(envelope · `RunStartedV1` · `Scenario` · `SimulationPhase` · `UserId`, 스냅샷 비교 테스트), domain(`SimulationClock` · `RunRandom` · `IdempotencyKeys` · `Persona` · `PersonaSpecModel` · `RunSpecModel` · `RunStatus` · `EligibilityRule`), app(`application/echo` · `config` · `infrastructure/discord`). 기동 · 명령 등록 · Discord 연결 확인
 - [x] (2026-11-01) traffic-bot 인라인 테스트를 크레이트 `tests/`로 분리 (ADR-0015). 테스트 31개 유지
 - [ ] fake-pg 재구현 (Rust, SIM001 §2.4 · §6). 표는 `infra/db/fake-pg/V1__payment_ledger.sql`을 그대로 쓴다
+  - [x] (2026-11-01) 구조 결정: trait로 분리한 원장 · 발행, 제네릭 핸들러, `DECLINED` 미구현 (SIM001 §8.0). 아래 순서로 만든다
+  - [ ] domain: `LedgerState` · 같은 키 다른 본문 판정 · 미래 시각 판정 · `txnId`(ULID) · 마이크로초 절단 (`TransactionAuthorizedV1` · `TxnId`를 `sim-contracts`에 먼저 둔다, 아래 항목)
+  - [ ] handler: §6.1 1~5단계 + 인메모리 대역 테스트 (같은 키 재요청, 발행 실패 후 재시도, `Duplicate` 재조회, 3회 초과 503)
   - [ ] DB: `sqlx` 런타임 쿼리 함수로 `payment_ledger` 조회 · 추가. env `FAKEPG_DB` · `DB_USERNAME` · `DB_PASSWORD`. 테스트용 PostgreSQL은 두지 않는다 (2026-11-01, ADR-0015). 쿼리와 제약은 아래 curl 확인에서 본다
   - [ ] Kafka: `rdkafka` producer(`acks=all` · idempotence · `murmur2_random`, key = `userId`), 기동 시 토픽 파티션 수 검증, 레코드 timestamp 미지정 (SIM001 §2.5). 같은 키가 Java 클라이언트와 같은 파티션으로 가는지 확인한다. env `KAFKA_BOOTSTRAP_SERVERS`
   - [ ] `POST /v1/payments`: `Idempotency-Key` 필수, 원장 `AUTHORIZED → PUBLISHED`, 발행 ack 후 200, 같은 키 · 다른 본문 422, `approvedAt` 마이크로초 절단, 선택 필드 `simulatedApprovedAt`(미래면 거부) (SIM001 §6.1)

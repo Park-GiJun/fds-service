@@ -195,7 +195,7 @@ Discord도 콘솔과 같은 위치다: **§5.1 제어 API의 클라이언트일 
 - (2026-10-30) **입력 경로는 콘솔 · Discord · Slack 셋이다** (`ControlClient`, 사용자 결정). Slack도 이 절의 규칙을 그대로 따르고, 어댑터는 `infrastructure/adapter/inbound/slack`이다. 세 경로는 같은 UseCase를 부르고, 경로끼리 동시에 들어온 명령의 순서는 봇 application이 정한다 (§5.6 대기열).
 - Discord 명령은 실행 시작 · 상태 조회 · rate 변경 · 즉석 주입 · 정지에 1:1로 대응한다. 새 동작을 만들지 않는다.
   - (2026-10-30) 채팅 명령은 §5.6의 `run` · `status` · `cancel`이다.
-  - (2026-11-01) 예외: `/echo <message>`는 연결 확인용 명령이다 (M0 종단 확인 1단계, 사용자 요청). 입력을 그대로 돌려주고 멘션은 울리지 않는다. 명령은 env `DISCORD_GUILD_ID` 서버에만 길드 명령으로 등록한다. 채널 제한은 아직 없다. (Kotlin 구현 8c0109f. Rust 구현에서 다시 확인한다, ADR-0015)
+  - (2026-11-01) 예외: `/echo <message>`는 연결 확인용 명령이다 (M0 종단 확인 1단계, 사용자 요청). 입력을 그대로 돌려주고 멘션은 울리지 않는다. 명령은 env `DISCORD_GUILD_ID` 서버에만 길드 명령으로 등록한다. 채널 제한은 아직 없다. (2026-11-01 Rust로 옮겼다: `traffic-bot/app/src/infrastructure/discord/echo.rs`, ADR-0015)
 - 어댑터는 명령을 커맨드로 바꿔 UseCase를 부르는 일만 한다. `CATCH_UP` 중 rate 변경 · 주입 거절(409에 해당) 같은 규칙은 봇 application이 정하고, Discord는 결과를 메시지로 돌려줄 뿐이다.
 - Discord 연결은 봇이 Discord로 여는 바깥 방향 연결이라, 호스트 포트 노출 금지(§5.2)와 충돌하지 않는다.
 - 봇 토큰은 env(`DISCORD_BOT_TOKEN`)로만 받는다. 기본값을 두지 않고, 토큰을 로그에 남기지 않는다. 명령을 받을 채널 · 서버도 env로 제한한다. Slack 토큰도 같은 규칙이다 (env 이름은 연결 방식과 함께 정한다, §5.6 미결).
@@ -391,7 +391,7 @@ fake-pg는 **결제를 받아 승인하고 이벤트를 정직하게 내보내�
 
 ## 8. 앱 내부 구조 (fake-pg · traffic-bot, 2026-10-21)
 
-> **(2026-11-01) Superseded by [ADR-0015](../adr/0015-rust-for-simulation.md).** 두 앱은 Rust로 만들고 내부 구조는 ADR-0015 구현 결정 표를 따른다. 아래 ADR-0013 안내와 §8.1 ~ §8.3은 기록이다. §8.1의 domain 모델 · 타입 표와 `RunRandom` 난수 규칙은 참고한다.
+> **(2026-11-01) Superseded by [ADR-0015](../adr/0015-rust-for-simulation.md).** 두 앱은 Rust로 만들고 내부 구조는 ADR-0015 구현 결정 표를 따른다. 아래 ADR-0013 안내와 §8.1 ~ §8.3은 기록이다. §8.1의 domain 모델 · 타입 표와 `RunRandom` 난수 규칙은 참고한다. Rust에서 달라진 점: 시각은 `chrono::DateTime<Utc>`, 난수는 크레이트 버전에 영향받지 않게 직접 구현한 `SplitMix64`, `IdempotencyKeys`는 nil 네임스페이스 UUID v3 (Kotlin `nameUUIDFromBytes`와 값이 다르다. 실행마다 runId가 달라 호환이 필요 없다), `index` · `sequence`는 부호 없는 정수라 음수 검사가 없다.
 >
 > **(2026-10-27) Superseded by [ADR-0013](../adr/0013-spring-hexagonal-for-simulation.md).** 두 앱은 Spring Boot + 헥사고날(`simulation/<app>/{domain,app}`)로 다시 만들고, 구조·네이밍은 CLAUDE.md "서비스 내부 구조"를 따른다. 아래 §8.1 패키지 트리 · §8.2 레이어 규칙 · §8.3은 Ktor 구현의 기록이다. §8.1의 domain 모델 · 타입 표와 `RunRandom` 난수 규칙은 새 구조의 domain에서 참고한다.
 

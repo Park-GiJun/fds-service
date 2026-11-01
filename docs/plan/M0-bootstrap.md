@@ -261,7 +261,8 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [x] (2026-11-01) Kotlin 모듈 `simulation/{fake-pg,traffic-bot}` · JDA 버전 항목 · settings 등록 삭제 (ADR-0015). 코드는 git 히스토리 22b8848 이전에 있다
 - [x] (2026-11-01) `simulation/` workspace 생성: `contracts` · `fake-pg/{domain,app}` · `traffic-bot/{domain,app}` 빈 크레이트. `cargo check` · `cargo test` 통과
 - [ ] `rdkafka` Windows 빌드 확인 (ADR-0015)
-- [ ] `rustfmt` · `clippy` 컴포넌트 설치 (개발 환경 준비)
+- [x] (2026-11-01) `rustfmt` · `clippy` 컴포넌트 설치
+- [x] (2026-11-01) Kotlin으로 진행했던 traffic-bot을 Rust로 이식: `sim-contracts`(envelope · `RunStartedV1` · `Scenario` · `SimulationPhase` · `UserId`, 스냅샷 비교 테스트), domain(`SimulationClock` · `RunRandom` · `IdempotencyKeys` · `Persona` · `PersonaSpecModel` · `RunSpecModel` · `RunStatus` · `EligibilityRule`), app(`application/echo` · `config` · `infrastructure/discord`). 기동 · 명령 등록 · Discord 연결 확인
 - [ ] fake-pg 재구현 (Rust, SIM001 §2.4 · §6 동작 설계는 유효)
 - [ ] traffic-bot 재구현 (Rust, SIM001 §2~§5)
 - [ ] contracts 스냅샷과 Rust 페이로드를 비교하는 테스트 (ADR-0015)
@@ -270,7 +271,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 **종단 확인 순서 (2026-10-27, 사용자 결정).** 단계마다 앞 단계가 실제로 동작하는 것을 본 뒤 넘어간다. 봇 제어의 첫 클라이언트는 Discord다 (SIM001 §5.5)
 - [x] 0. (2026-10-27) Discord 어댑터 위치 · 라이브러리 · 명령 형식 결정: traffic-bot `inbound/discord`, JDA, 슬래시 명령 (ADR-0013, SIM001 §5.5)
 - [x] (2026-10-30) 입력 경로(콘솔 · Discord · Slack) · 시나리오 실행(`run` · `status` · `cancel`) · 대기열 · 실행 간 userId 분리(`u_<runKey>_<6자리>`) 결정 (SIM001 §5.5 · §5.6 · §7.5, naming §1 · §10). 남은 결정은 SIM001 §5.6 미결 표
-- [x] 1. (2026-11-01) Discord 명령 → traffic-bot이 받아 로그를 찍는다. 연결 확인용 `/echo`로 확인 (SIM001 §5.5). Kotlin 구현 기준이라 Rust 구현에서 다시 확인한다 (ADR-0015)
+- [x] 1. (2026-11-01) Discord 명령 → traffic-bot이 받아 로그를 찍는다. 연결 확인용 `/echo`로 확인 (SIM001 §5.5). Kotlin 구현 기준이다. Rust는 기동 · 등록까지 확인했고, Discord에서 호출해 응답을 받는 것은 사람이 확인한다 (ADR-0015)
 - [ ] 2. traffic-bot → fake-pg 승인 1건 (`Idempotency-Key`, 발행 ack 후 200, 토픽에 레코드 1건)
 - [ ] 3. Discord로 시나리오 실행(`/sim run <시나리오>`) → 봇이 거래열을 fake-pg에 보내고 따라잡기 후 끝난다. 실행 중 두 번째 요청은 대기열에 쌓인다 (SIM001 §5.6)
 - [ ] 4. 이상 거래 → detection 평가 → `fds.alert.raised.v1` → alert-service 알림 수신. detection · alert 구현이 먼저 있어야 하고, 알림 adapter(Discord 등)는 F001 미결 #1에서 정한다

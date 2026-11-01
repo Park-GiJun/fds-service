@@ -4,3 +4,8 @@ spring:
 
 server:
   port: 19322
+
+sim:
+  discord:
+    token: ${DISCORD_BOT_TOKEN}
+    guild-id: ${DISCORD_GUILD_ID}

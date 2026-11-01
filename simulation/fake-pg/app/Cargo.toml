@@ -11,6 +11,8 @@ workspace = true
 chrono.workspace = true
 dotenvy.workspace = true
 fake-pg-domain = { path = "../domain" }
+rdkafka.workspace = true
+serde_json.workspace = true
 sim-contracts = { path = "../../contracts" }
 sqlx.workspace = true
 thiserror.workspace = true

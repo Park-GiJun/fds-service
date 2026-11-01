@@ -5,6 +5,7 @@ use thiserror::Error;
 const FAKEPG_DB: &str = "FAKEPG_DB";
 const DB_USERNAME: &str = "DB_USERNAME";
 const DB_PASSWORD: &str = "DB_PASSWORD";
+const KAFKA_BOOTSTRAP_SERVERS: &str = "KAFKA_BOOTSTRAP_SERVERS";
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ConfigError {
@@ -20,8 +21,14 @@ pub struct DbConfig {
 }
 
 #[derive(Clone)]
+pub struct KafkaConfig {
+    pub bootstrap_servers: String,
+}
+
+#[derive(Clone)]
 pub struct AppConfig {
     pub db: DbConfig,
+    pub kafka: KafkaConfig,
 }
 
 impl AppConfig {
@@ -31,6 +38,9 @@ impl AppConfig {
                 address: required(FAKEPG_DB)?,
                 username: required(DB_USERNAME)?,
                 password: required(DB_PASSWORD)?,
+            },
+            kafka: KafkaConfig {
+                bootstrap_servers: required(KAFKA_BOOTSTRAP_SERVERS)?,
             },
         })
     }

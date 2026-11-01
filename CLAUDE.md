@@ -200,7 +200,7 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 ## 시뮬레이션 규칙 (`simulation/*`)
 
 - 봇은 **자기가 심은 이상 거래의 정답**을 `sim.ground-truth.recorded.v1`에 발행한다. 시나리오 이름은 F001 §9 표를 따른다.
-- **시뮬레이션 앱 fake-pg · traffic-bot은 Rust다** (ADR-0015, 2026-11-01). 빌드는 Cargo이고 Gradle 밖이다. SIM001 동작 설계와 포트 · env · 토픽 규칙은 그대로다. 이 문서의 Kotlin · Spring 규칙(서비스 내부 구조, 리액티브 스택, 코드 포매팅)은 두 앱에 적용하지 않는다. 앱마다 `domain` + `app` 크레이트이고, domain은 I/O · 시계 · 난수를 직접 부르지 않는다. 지금 저장소의 두 앱 Kotlin 모듈은 Rust 구현을 시작하기 전에 지운다.
+- **시뮬레이션 앱 fake-pg · traffic-bot은 Rust다** (ADR-0015, 2026-11-01). 빌드는 Cargo이고 Gradle 밖이다. SIM001 동작 설계와 포트 · env · 토픽 규칙은 그대로다. 이 문서의 Kotlin · Spring 규칙(서비스 내부 구조, 리액티브 스택, 코드 포매팅)은 두 앱에 적용하지 않는다. 앱마다 `domain` + `app` 크레이트이고, domain은 I/O · 시계 · 난수를 직접 부르지 않는다.
 - FDS 바깥 시스템이므로 Config Server에 붙이지 않는다. 설정은 env다. 페이로드는 `simulation/contracts`(`sim-contracts`)에 Rust로 다시 정의하되 계약의 정본은 `libs/contracts`이고 스냅샷 비교 테스트로 맞춘다. Kafka는 `partitioner=murmur2_random`으로 Java 클라이언트와 키 매핑을 맞춘다. 코드 규칙: `rustfmt`, `clippy -D warnings`, `tracing`, `thiserror`, 소스 주석 금지, 금액 `i64`, 시각 UTC.
 - 봇의 금액 분포는 페르소나별 log-normal이다. 시나리오와 rate는 제어 API로 바꿀 수 있게 한다.
 - **봇 제어의 첫 클라이언트는 Discord이고 `sim-console`은 그다음이다** (SIM001 §5.5, 2026-10-27). Discord 어댑터도 명령을 커맨드로 바꿔 application을 부르는 일만 한다. 봇 토큰은 env `DISCORD_BOT_TOKEN`으로만 받고 로그에 남기지 않는다. 명령은 슬래시 명령이고 라이브러리는 `serenity`다 (ADR-0015).

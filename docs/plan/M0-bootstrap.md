@@ -101,7 +101,7 @@ lab-server 값을 출발점으로 쓰고, **최신 patch를 확인해서 고정�
 | ktlint | - | 최신 | **1.8.0** | Spotless에서 지정 |
 | kotlin-logging | - | 최신 | **8.0.4** | `io.github.oshai:kotlin-logging-jvm` |
 | Pinpoint agent | - | collector와 같은 버전 | **3.1.1** | collector 3.1.1 (ADR-0008) |
-| JDA (traffic-bot) | - | 최신 | **6.7.0** | (2026-10-27) Discord 제어 클라이언트 (SIM001 §5.5). 2026-09-20 릴리스. 음성 미사용이라 `club.minnced:opus-java`를 제외한다 |
+| ~~JDA (traffic-bot)~~ (2026-11-01 삭제, ADR-0015) | - | 최신 | **6.7.0** | (2026-10-27) Discord 제어 클라이언트 (SIM001 §5.5). 2026-09-20 릴리스. 음성 미사용이라 `club.minnced:opus-java`를 제외한다 |
 
 > 조사일 2026-10-18. 출처: Maven Central 메타데이터, `spring-boot-dependencies:4.1.1` BOM, start.spring.io 호환표, Kotlin 공식 KGP–Gradle 호환표.
 > Kotlin 호환 확인: Ktor 3.6.0(stdlib 2.3.21 요구), Kotest 6.2.6·MockK 1.14.11(2.2.21 이상), Exposed 1.5.x(2.3 라인)이 모두 Kotlin 2.3.21과 맞는다.
@@ -258,8 +258,10 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 > **2026-11-01: fake-pg · traffic-bot을 둘 다 Rust로 만들기로 했다 (ADR-0015, 사용자 결정).** SIM001 §2~§7 동작 설계는 유효하다. 아래 Spring · Ktor 전제 항목은 기록이다.
 
 - [x] (2026-11-01) ADR-0015 구현 결정: `domain` + `app` 크레이트, `simulation/` workspace, `axum` · `tokio` · `sqlx` · `rdkafka` · `serenity`, Rust 컨벤션, `simulation/Dockerfile`. 남은 미정은 Slack · CI · 테스트 PostgreSQL 실행 방식
-- [ ] Kotlin 모듈 `simulation/{fake-pg,traffic-bot}` · JDA 버전 항목 · settings 등록 삭제 (Rust 구현 시작 전, ADR-0015)
-- [ ] `simulation/` workspace 생성과 `rdkafka` Windows 빌드 확인
+- [x] (2026-11-01) Kotlin 모듈 `simulation/{fake-pg,traffic-bot}` · JDA 버전 항목 · settings 등록 삭제 (ADR-0015). 코드는 git 히스토리 22b8848 이전에 있다
+- [x] (2026-11-01) `simulation/` workspace 생성: `contracts` · `fake-pg/{domain,app}` · `traffic-bot/{domain,app}` 빈 크레이트. `cargo check` · `cargo test` 통과
+- [ ] `rdkafka` Windows 빌드 확인 (ADR-0015)
+- [ ] `rustfmt` · `clippy` 컴포넌트 설치 (개발 환경 준비)
 - [ ] fake-pg 재구현 (Rust, SIM001 §2.4 · §6 동작 설계는 유효)
 - [ ] traffic-bot 재구현 (Rust, SIM001 §2~§5)
 - [ ] contracts 스냅샷과 Rust 페이로드를 비교하는 테스트 (ADR-0015)

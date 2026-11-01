@@ -435,15 +435,19 @@ dependencies = [
 name = "fake-pg"
 version = "0.0.1"
 dependencies = [
+ "axum",
  "chrono",
  "dotenvy",
  "fake-pg-domain",
  "rdkafka",
+ "serde",
  "serde_json",
  "sim-contracts",
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
+ "tracing-subscriber",
  "uuid",
 ]
 

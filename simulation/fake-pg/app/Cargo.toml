@@ -8,5 +8,11 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+chrono.workspace = true
+dotenvy.workspace = true
 fake-pg-domain = { path = "../domain" }
 sim-contracts = { path = "../../contracts" }
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+uuid.workspace = true

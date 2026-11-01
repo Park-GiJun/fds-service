@@ -39,3 +39,18 @@ pub struct PersonaSpecV1 {
     pub daily_rate: f64,
     pub fixed_amounts_krw: Vec<i64>,
 }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransactionAuthorizedV1 {
+    pub txn_id: String,
+    pub user_id: String,
+    pub card_masked: String,
+    pub merchant_id: String,
+    pub mcc: String,
+    pub amount: i64,
+    pub currency: String,
+    pub channel: String,
+    pub country: String,
+    pub approved_at: DateTime<Utc>,
+}

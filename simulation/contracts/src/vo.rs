@@ -45,3 +45,24 @@ impl UserId {
         &self.0
     }
 }
+
+#[derive(Debug, Error, PartialEq, Eq)]
+#[error("txnId 는 비어 있을 수 없다")]
+pub struct BlankTxnId;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TxnId(String);
+
+impl TxnId {
+    pub fn new(value: impl Into<String>) -> Result<Self, BlankTxnId> {
+        let value = value.into();
+        if value.trim().is_empty() {
+            return Err(BlankTxnId);
+        }
+        Ok(Self(value))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}

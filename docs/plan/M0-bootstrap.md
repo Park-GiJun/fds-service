@@ -257,7 +257,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 >
 > **2026-11-01: fake-pg · traffic-bot을 둘 다 Rust로 만들기로 했다 (ADR-0015, 사용자 결정).** SIM001 §2~§7 동작 설계는 유효하다. 아래 Spring · Ktor 전제 항목은 기록이다.
 
-- [x] (2026-11-01) ADR-0015 구현 결정: `domain` + `app` 크레이트, `simulation/` workspace, `axum` · `tokio` · `sqlx` · `rdkafka` · `serenity`, Rust 컨벤션, `simulation/Dockerfile`. 남은 미정은 Slack · CI · 테스트 PostgreSQL 실행 방식
+- [x] (2026-11-01) ADR-0015 구현 결정: `domain` + `app` 크레이트, `simulation/` workspace, `axum` · `tokio` · `sqlx` · `rdkafka` · `serenity`, Rust 컨벤션, `simulation/Dockerfile`. 남은 미정은 Slack · CI
 - [x] (2026-11-01) Kotlin 모듈 `simulation/{fake-pg,traffic-bot}` · JDA 버전 항목 · settings 등록 삭제 (ADR-0015). 코드는 git 히스토리 22b8848 이전에 있다
 - [x] (2026-11-01) `simulation/` workspace 생성: `contracts` · `fake-pg/{domain,app}` · `traffic-bot/{domain,app}` 빈 크레이트. `cargo check` · `cargo test` 통과
 - [x] (2026-11-01) `rdkafka` Windows 빌드 확인 (ADR-0015): `rdkafka` 0.39 + `cmake-build`, CMake 4.4.5, MSVC 14.44로 빌드하고 `acks=all` · idempotence · `murmur2_random` 설정이 통과했다. 홈서버 브로커 메타데이터로 `payment.transaction.authorized.v1` 12 파티션을 읽었다. 레코드 발행 ack는 확인하지 않았다 (아래 fake-pg 확인 항목)
@@ -267,7 +267,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [x] (2026-11-01) Kotlin으로 진행했던 traffic-bot을 Rust로 이식: `sim-contracts`(envelope · `RunStartedV1` · `Scenario` · `SimulationPhase` · `UserId`, 스냅샷 비교 테스트), domain(`SimulationClock` · `RunRandom` · `IdempotencyKeys` · `Persona` · `PersonaSpecModel` · `RunSpecModel` · `RunStatus` · `EligibilityRule`), app(`application/echo` · `config` · `infrastructure/discord`). 기동 · 명령 등록 · Discord 연결 확인
 - [x] (2026-11-01) traffic-bot 인라인 테스트를 크레이트 `tests/`로 분리 (ADR-0015). 테스트 31개 유지
 - [ ] fake-pg 재구현 (Rust, SIM001 §2.4 · §6). 표는 `infra/db/fake-pg/V1__payment_ledger.sql`을 그대로 쓴다
-  - [ ] DB: `sqlx` 런타임 쿼리 함수로 `payment_ledger` 조회 · 추가, 왕복 테스트. env `FAKEPG_DB` · `DB_USERNAME` · `DB_PASSWORD`. 테스트 PostgreSQL 실행 방식은 ADR-0015 미정이라 먼저 정한다
+  - [ ] DB: `sqlx` 런타임 쿼리 함수로 `payment_ledger` 조회 · 추가. env `FAKEPG_DB` · `DB_USERNAME` · `DB_PASSWORD`. 테스트용 PostgreSQL은 두지 않는다 (2026-11-01, ADR-0015). 쿼리와 제약은 아래 curl 확인에서 본다
   - [ ] Kafka: `rdkafka` producer(`acks=all` · idempotence · `murmur2_random`, key = `userId`), 기동 시 토픽 파티션 수 검증, 레코드 timestamp 미지정 (SIM001 §2.5). 같은 키가 Java 클라이언트와 같은 파티션으로 가는지 확인한다. env `KAFKA_BOOTSTRAP_SERVERS`
   - [ ] `POST /v1/payments`: `Idempotency-Key` 필수, 원장 `AUTHORIZED → PUBLISHED`, 발행 ack 후 200, 같은 키 · 다른 본문 422, `approvedAt` 마이크로초 절단, 선택 필드 `simulatedApprovedAt`(미래면 거부) (SIM001 §6.1)
   - [ ] curl로 확인: 같은 키 재요청이면 같은 `txnId`에 발행 1건, 토픽 레코드 1건, envelope가 contracts 스냅샷과 같다

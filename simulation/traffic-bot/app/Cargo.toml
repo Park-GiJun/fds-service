@@ -8,7 +8,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+axum.workspace = true
 dotenvy.workspace = true
+serde.workspace = true
 serenity.workspace = true
 sim-contracts = { path = "../../contracts" }
 thiserror.workspace = true

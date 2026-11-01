@@ -264,9 +264,16 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [x] (2026-11-01) `rustfmt` · `clippy` 컴포넌트 설치
 - [x] (2026-11-01) Kotlin으로 진행했던 traffic-bot을 Rust로 이식: `sim-contracts`(envelope · `RunStartedV1` · `Scenario` · `SimulationPhase` · `UserId`, 스냅샷 비교 테스트), domain(`SimulationClock` · `RunRandom` · `IdempotencyKeys` · `Persona` · `PersonaSpecModel` · `RunSpecModel` · `RunStatus` · `EligibilityRule`), app(`application/echo` · `config` · `infrastructure/discord`). 기동 · 명령 등록 · Discord 연결 확인
 - [x] (2026-11-01) traffic-bot 인라인 테스트를 크레이트 `tests/`로 분리 (ADR-0015). 테스트 31개 유지
-- [ ] fake-pg 재구현 (Rust, SIM001 §2.4 · §6 동작 설계는 유효)
-- [ ] traffic-bot 재구현 (Rust, SIM001 §2~§5)
-- [ ] contracts 스냅샷과 Rust 페이로드를 비교하는 테스트 (ADR-0015)
+- [ ] fake-pg 재구현 (Rust, SIM001 §2.4 · §6). 표는 `infra/db/fake-pg/V1__payment_ledger.sql`을 그대로 쓴다
+  - [ ] DB: `sqlx` 런타임 쿼리 함수로 `payment_ledger` 조회 · 추가, 왕복 테스트. env `FAKEPG_DB` · `DB_USERNAME` · `DB_PASSWORD`. 테스트 PostgreSQL 실행 방식은 ADR-0015 미정이라 먼저 정한다
+  - [ ] Kafka: `rdkafka` producer(`acks=all` · idempotence · `murmur2_random`, key = `userId`), 기동 시 토픽 파티션 수 검증, 레코드 timestamp 미지정 (SIM001 §2.5). env `KAFKA_BOOTSTRAP_SERVERS`
+  - [ ] `POST /v1/payments`: `Idempotency-Key` 필수, 원장 `AUTHORIZED → PUBLISHED`, 발행 ack 후 200, 같은 키 · 다른 본문 422, `approvedAt` 마이크로초 절단, 선택 필드 `simulatedApprovedAt`(미래면 거부) (SIM001 §6.1)
+  - [ ] curl로 확인: 같은 키 재요청이면 같은 `txnId`에 발행 1건, 토픽 레코드 1건, envelope가 contracts 스냅샷과 같다
+- [ ] traffic-bot 재구현 (Rust, SIM001 §2~§5). domain 모델과 `/echo`는 이식했다
+  - [ ] 봇 HTTP 클라이언트 결정 (ADR-0015에서 구현할 때 정하기로 했다)
+  - [ ] 다음 순서로 만든다: 제어 API(§5.1) → 거래 생성 → 정답 · 실행 명세 발행(§5.3)
+- [x] (2026-11-01) `RunStartedV1` · `Scenario`를 Kotlin 스냅샷과 비교하는 테스트 (`simulation/contracts/tests/snapshots.rs`, ADR-0015)
+- [ ] `TransactionAuthorizedV1` · `GroundTruthRecordedV1`을 `sim-contracts`에 정의하고 스냅샷과 비교 (ADR-0015)
 - [ ] 쓰지 않게 된 `fds.ktor-app` 플러그인 · 버전 카탈로그의 Ktor 항목 정리
 
 **종단 확인 순서 (2026-10-27, 사용자 결정).** 단계마다 앞 단계가 실제로 동작하는 것을 본 뒤 넘어간다. 봇 제어의 첫 클라이언트는 Discord다 (SIM001 §5.5)
@@ -276,44 +283,45 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [ ] 2. traffic-bot → fake-pg 승인 1건 (`Idempotency-Key`, 발행 ack 후 200, 토픽에 레코드 1건)
 - [ ] 3. Discord로 시나리오 실행(`/sim run <시나리오>`) → 봇이 거래열을 fake-pg에 보내고 따라잡기 후 끝난다. 실행 중 두 번째 요청은 대기열에 쌓인다 (SIM001 §5.6)
 - [ ] 4. 이상 거래 → detection 평가 → `fds.alert.raised.v1` → alert-service 알림 수신. detection · alert 구현이 먼저 있어야 하고, 알림 adapter(Discord 등)는 F001 미결 #1에서 정한다
-- [ ] 5. `sim-console` 추가 (SIM001 §5.4)
+- [ ] 5. `sim-console` 추가 (SIM001 §5.4, ADR-0002 개정 2026-10-20): React + Vite + TypeScript, 봇 제어 API 클라이언트. **봇 제어 API가 먼저 있어야 한다.** 순서는 fake-pg 마무리 → 봇 제어 API → Discord 제어(SIM001 §5.5) → 콘솔 (2026-10-27). 스캐폴드할 때 `.gitignore`에 `node_modules`·`dist`를 넣는다
 - [ ] Slack adapter (`inbound/slack`). 순서 · 연결 방식은 SIM001 §5.6 미결
 
+**구현 기록: Ktor 구현 (코드 없음, git 히스토리 `c3cd0cd` 이전).** 할 일 목록이 아니다. Rust 구현의 할 일은 위 체크리스트만 본다. 아래는 확인한 사실과 비교 기준으로 남긴다. `(미완)`은 Ktor 구현에서 끝내지 못한 항목이다
+
 - [x] 모듈 `simulation/fake-pg` (`fds.ktor-app`), 패키지 루트 `com.gijun.fds.fakepg`. 빌드 의존성(Exposed R2DBC · kafka-clients · embedded-postgres)만 잡힌 상태
-- [ ] **DB**: Exposed R2DBC를 직접 쓴다 (r2dbc-pool, 재시도 1회, 기동 시 메타데이터 warm-up). 트랜잭션 헬퍼는 fake-pg 안에 작게 둔다 (shared의 `TransactionPort`를 쓰지 않는다). 접속 정보는 env `FAKEPG_DB`, `DB_USERNAME`, `DB_PASSWORD`. `java.util.UUID` 컬럼은 Exposed 1.x에서 `javaUUID()`
+- (미완) **DB**: Exposed R2DBC를 직접 쓴다 (r2dbc-pool, 재시도 1회, 기동 시 메타데이터 warm-up). 트랜잭션 헬퍼는 fake-pg 안에 작게 둔다 (shared의 `TransactionPort`를 쓰지 않는다). 접속 정보는 env `FAKEPG_DB`, `DB_USERNAME`, `DB_PASSWORD`. `java.util.UUID` 컬럼은 Exposed 1.x에서 `javaUUID()`
   - [x] (2026-10-25) `PaymentLedgerRepository`: `findEntries(idempotencyKey)`(추가 순서대로)와 `append(entry)`. 트랜잭션은 열지 않는다. 동시 요청이 겹쳐 UNIQUE 3종에 걸리면 `DuplicateLedgerEntryException(constraintName)`을 던지고, 받은 쪽은 새 트랜잭션에서 다시 읽는다. 제약 판별은 main `infrastructure/persistence/ConstraintViolations`(shared 와 같은 방식)로 옮겼다
 - [x] **Kafka**: 순수 `kafka-clients` producer. 설정은 HOCON(`fake-pg.kafka.*`): `acks=all`, `enable.idempotence=true`, `StringSerializer`, key = `userId`. 값은 `ContractJson`으로 직렬화한 envelope. 레코드 timestamp는 지정하지 않는다 (SIM001 §2.5)
   - (2026-10-25) `infrastructure/kafka/`: `FakePgKafka.connect(settings)`가 **producer를 만들기 전에 Admin `describeTopics`로 토픽 존재·파티션 수(12)를 확인**한다 (producer 메타데이터 요청은 브로커 자동 생성으로 1 파티션 토픽을 만들 수 있다). 만든 뒤 `partitionsFor`로 메타데이터를 미리 받는다. `Settings`는 `acks=all`·idempotence·`delivery.timeout.ms ≥ linger + request timeout`을 읽을 때 검증한다. env `KAFKA_BOOTSTRAP_SERVERS`
   - `PaymentEventPublisher` 인터페이스(서비스 테스트에서 발행 실패를 흉내 내려고 뺐다, SIM001 §8.2) + `KafkaPaymentEventPublisher`: 콜백을 코루틴으로 바꿔 ack까지 suspend, `send()`는 `Dispatchers.IO`에서 부른다. `eventId`는 `Uuid.generateV7()`, `occurredAt = approvedAt`
   - 기동 모듈은 `fakePg(connectProducer)`로 나눴다. 테스트는 `MockProducer`를 넘긴다. 발행 JSON은 contracts 스냅샷 파일을 직접 읽어 비교한다 (`fds.contract-snapshots`)
   - [x] (2026-10-25) **홈서버** DB·브로커(`:9094`)로 기동 확인: 토픽 검증(12 파티션) 통과, idempotent producer 등록, `:19320` 응답. 이때 `fake-pg.db.url`이 env(`host:port/db`, naming §8)에 스킴을 붙이지 않아 기동이 실패하던 것을 `"r2dbc:postgresql://"${FAKEPG_DB}`로 고쳤다
-- [ ] `POST /v1/payments`: `Idempotency-Key` 필수, 발행 ack 후 200, 원장 `AUTHORIZED → PUBLISHED` 기록 (SIM001 §6.1). 선택 필드 `simulatedApprovedAt` (미래면 거부)
+- (미완) `POST /v1/payments`: `Idempotency-Key` 필수, 발행 ack 후 200, 원장 `AUTHORIZED → PUBLISHED` 기록 (SIM001 §6.1). 선택 필드 `simulatedApprovedAt` (미래면 거부)
   - [x] (2026-10-20) 뼈대: 요청·응답 DTO를 `web/payment/v1/PaymentDtos.kt`로 두고 `ContentNegotiation` + `ContractJson`으로 주고받는다. 응답은 아직 `status`만
   - [x] (2026-10-20) `Idempotency-Key`가 없거나 정식 36자 UUID가 아니면 400 `INVALID_PAYMENT_REQUEST`. 예외는 `exception/FakePgException.kt`(sealed, 상태·코드를 들고 있다)이고 `StatusPages`가 응답으로 바꾼다
   - [x] (2026-10-20) `CallLogging`으로 `Idempotency-Key`를 MDC `idempotencyKey`에 넣고 logback 패턴 `[%X{idempotencyKey}]`로 모든 로그에 찍는다 (naming §9)
   - [x] 같은 키 → 같은 결과, `txnId` 발급, 원장 기록, 발행 ack 후 200
     - (2026-10-25 결정, SIM001 §6.1 구현 규칙) 단계별 짧은 트랜잭션(발행은 트랜잭션 밖), 중복 재조회 최대 3회, 같은 키·다른 본문 422 `IDEMPOTENCY_KEY_MISMATCH`, 발행 실패도 503 `PG_UNAVAILABLE`, `approvedAt` 마이크로초 절단, ULID 직접 구현
     - (2026-10-25) 구현: `domain/payment`(`PaymentModel` · `PaymentLedgerState.of` · `TxnIdGenerator`) + `service/payment/PaymentService.authorize` + Routes 는 DTO ↔ 모델 변환만(값 객체 검증 실패는 400). 응답 `status` · `txnId` · `approvedAt`. 예외 `IdempotencyKeyMismatchException`(422) · `PaymentDeclinedException`(402) · `PgUnavailableException`(503). 0.1% 서버 장애 판정은 아직 없다 (다음 항목)
-  - [x] (2026-10-23) 거절 규칙 없이 항상 승인. 상시 0.1%는 원장 조회 전에 기록 없이 503 `PG_UNAVAILABLE` (`fake-pg.failure-rate`, 난수 주입, SIM001 §6.2)
+  - [x] (2026-10-23) 거절 규칙 없이 항상 승인. 상시 0.1%는 원장 조회 전에 기록 없이 503 `PG_UNAVAILABLE` (`fake-pg.failure-rate`, 난수 주입, SIM001 §6.2). 2026-11-01에 0.1% 장애는 설계에서 지웠고 Rust 구현에 넣지 않는다
     - (2026-10-25) `domain/payment/ServerFailurePolicy(rate, random).isFailing()`를 `PaymentService.authorize` 맨 앞(재시도 루프 밖, 원장 조회 전)에서 판정. HOCON `fake-pg.failure-rate = 0.001`, 운영 `Random.Default`. 테스트: 장애면 원장 0행·발행 0건, 장애 뒤 같은 키 재시도는 처음 요청처럼 승인, seed 고정 10만 회 중 50~150회, 라우트 503 `PG_UNAVAILABLE`
 - [x] 테스트 (Kotest): 같은 키 재요청이면 같은 `txnId` / 발행 실패 시 503 후 재시도하면 같은 `txnId`로 발행 / 원장에 UPDATE 없이 기록만 쌓임 / 같은 키 동시 요청에서 판정 기록이 하나 / 페이로드 스냅샷. `PaymentLedgerTableTest` 왕복 테스트. DB 테스트는 embedded-postgres를 fake-pg 테스트에서 직접 띄운다 (shared testFixtures를 쓰지 않는다)
   - (2026-10-25) `PaymentServiceTest`(12, 진짜 DB + 발행 대역) · `PaymentRoutesTest`(14) · domain 단위 테스트 · e2e(응답 txnId = 발행 레코드 txnId). 페이로드 스냅샷은 `KafkaPaymentEventPublisherTest`
-- [ ] 로컬 compose에서 curl로 확인 + 봇 종단 실행 (로컬 볼륨은 2026-10-20에 `down -v`로 초기화했고 `payment_ledger`가 적용돼 있다)
+- (미완) 로컬 compose에서 curl로 확인 + 봇 종단 실행 (로컬 볼륨은 2026-10-20에 `down -v`로 초기화했고 `payment_ledger`가 적용돼 있다)
 - [x] 홈서버에서 확인 (DoD): 2026-10-22 `create-topics.sh` 실행 완료, `fds_fakepg`에 `V1__payment_ledger.sql` 적용 완료 (`SET ROLE fds_app`으로 적용해 소유자 `fds_app`)
   - (2026-10-25) 로컬에서 홈서버 DB·브로커에 붙인 fake-pg 로 curl: 첫 요청 200(`pg_<ULID>` 발급), 같은 키 재요청은 같은 `txnId`·`approvedAt`으로 200(재발행 없음), 같은 키·다른 금액 422, 키 없음 400. 토픽에는 key = `userId`, CreateTime(발행 시각) 레코드 **1건**, envelope 필드 구성은 contracts 스냅샷과 같고 `occurredAt = approvedAt`. 원장은 `AUTHORIZED`·`PUBLISHED` 두 줄. 테스트 사용자 `u_smoke_000001`(시뮬레이션 사용자와 겹치지 않는 이름)로 남겼다
-- [ ] traffic-bot(SIM001 §2~§5). M1 범위지만 fake-pg와 함께 앞당길 수 있다. (2026-10-23) fake-pg 장애 주입 API는 설계에서 지웠다 (SIM001 §6.2) Pinpoint agent는 M1에서 붙인다
+- (미완) traffic-bot(SIM001 §2~§5). M1 범위지만 fake-pg와 함께 앞당길 수 있다. (2026-10-23) fake-pg 장애 주입 API는 설계에서 지웠다 (SIM001 §6.2) Pinpoint agent는 M1에서 붙인다
   - traffic-bot은 지금 `main()`에서 `Idempotency-Key`를 붙여 fake-pg에 한 번 요청하고 끝난다 (2026-10-20). 제어 API(SIM001 §5.1)를 만들려면 Ktor 서버로 바꿔야 한다
   - [x] (2026-10-26) 패키지 구조를 SIM001 §8.1에 확정하고, 새 용어 `RunStatus` · `Injection` · `InjectionPlan` · `ApprovalHistory`를 naming §1에 추가했다
   - [x] (2026-10-26) Ktor 서버로 전환: `EngineMain` + `module()` → `trafficBot(fakePgEngine)`, HOCON `application.conf`(포트 19322, `sim.fake-pg.base-url = ${FAKEPG_BASE_URL}`, `request-timeout-ms = 15000` > fake-pg `delivery-timeout-ms`). 1회 호출 스파이크는 지웠다
   - [x] (2026-10-26) `infrastructure/client/fakepg/FakePgClient.authorize(idempotencyKey, request)`: `expectSuccess`(503은 `ServerResponseException`), `HttpTimeout`, `ContractJson`. DTO를 fake-pg 계약에 맞췄다(요청 `simulatedApprovedAt`, 응답 `txnId` · `approvedAt`). 테스트는 `MockEngine`
   - [x] (2026-10-26) SIM001 결정: `REALTIME`은 `tps`가 거래 수를 정하고 사용자는 균등 무작위, 금액은 페르소나 분포(§2.2). `GET /api/sim/runs/current` 추가(§5.1 · §5.4). 503 · timeout은 같은 키로 재시도하고, 재시도를 다 쓰거나 400 · 422면 실행을 `FAILED`로 끝낸다(§5.1)
   - [x] (2026-10-26) domain 모델 · 타입 확정(SIM001 §8.1), 대상 배정 · `LEGIT_BIG_PURCHASE` 금액 · 채널 · 국가 · 카드 결정(§3.1 · §4.1), `RunStartedV1`에 `newUserPercent` · `eligibility` 추가(§5.3, 미발행 v1 직접 수정)
-  - [ ] 다음: `domain`(clock · persona · `RunRandom` · `IdempotencyKeys`) → `web/run` 제어 API → `service/traffic`
-- [ ] `simulation/sim-console` (SIM001 §5.4, ADR-0002 개정 2026-10-20): React + Vite + TypeScript, 봇 제어 API 클라이언트. **봇 제어 API가 먼저 있어야 한다.** 순서는 fake-pg 마무리 → 봇 제어 API → Discord 제어(SIM001 §5.5) → 콘솔 (2026-10-27). 스캐폴드할 때 `.gitignore`에 `node_modules`·`dist`를 넣는다
+  - (미완) 다음: `domain`(clock · persona · `RunRandom` · `IdempotencyKeys`) → `web/run` 제어 API → `service/traffic`
 
 **재작성 때 참고: 두 번째 구현의 로컬 검증 결과 (2026-10-20)**
 
 - 통과한 것: 같은 키로 재요청하면 같은 `txnId`가 오고 발행은 키당 1건이었다. 봇(seed 42, 사용자 200, 90일 따라잡기)으로 12,067건 승인, 정답과 거래가 1:1, 원장 `AUTHORIZED` 수 = `PUBLISHED` 수, 사용자별 파티션 고정, 사용자별 `approvedAt` 역전 0, `SPIKE_10X`는 직전 90일 최대치의 8.2~12.3배. 새 구현의 비교 기준으로 쓸 수 있다
 - 결함: `approvedAt`을 나노초(Windows 시계)로 응답·발행하고 원장에는 마이크로초로 반올림해 저장해서, 재요청 응답과 재발행 이벤트의 값이 첫 발행과 달랐다 → 만들 때 마이크로초로 자른다
 - 관찰: 따라잡기 처리량이 약 150 tps였다 (설정 500, Windows 로컬). 사용자 1만 명이면 따라잡기에 1시간이 넘게 걸린다
-- 미정: 같은 키에 본문(금액 등)이 다른 요청을 어떻게 할지 SIM001 §6.1에 규칙이 없다 (이전 구현은 첫 결과를 그대로 돌려줬다)
+- 같은 키에 본문(금액 등)이 다른 요청: 이전 구현은 첫 결과를 그대로 돌려줬다. 2026-10-25에 422 `IDEMPOTENCY_KEY_MISMATCH`로 정했다 (SIM001 §6.1)

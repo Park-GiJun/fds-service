@@ -8,5 +8,11 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-traffic-bot-domain = { path = "../domain" }
+dotenvy.workspace = true
+serenity.workspace = true
 sim-contracts = { path = "../../contracts" }
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+traffic-bot-domain = { path = "../domain" }

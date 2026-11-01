@@ -263,6 +263,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [ ] `rdkafka` Windows 빌드 확인 (ADR-0015)
 - [x] (2026-11-01) `rustfmt` · `clippy` 컴포넌트 설치
 - [x] (2026-11-01) Kotlin으로 진행했던 traffic-bot을 Rust로 이식: `sim-contracts`(envelope · `RunStartedV1` · `Scenario` · `SimulationPhase` · `UserId`, 스냅샷 비교 테스트), domain(`SimulationClock` · `RunRandom` · `IdempotencyKeys` · `Persona` · `PersonaSpecModel` · `RunSpecModel` · `RunStatus` · `EligibilityRule`), app(`application/echo` · `config` · `infrastructure/discord`). 기동 · 명령 등록 · Discord 연결 확인
+- [x] (2026-11-01) traffic-bot 인라인 테스트를 크레이트 `tests/`로 분리 (ADR-0015). 테스트 31개 유지
 - [ ] fake-pg 재구현 (Rust, SIM001 §2.4 · §6 동작 설계는 유효)
 - [ ] traffic-bot 재구현 (Rust, SIM001 §2~§5)
 - [ ] contracts 스냅샷과 Rust 페이로드를 비교하는 테스트 (ADR-0015)

@@ -1,6 +1,6 @@
 # 코드 컨벤션
 
-> (2026-11-01) 이 문서는 Kotlin 코드 규칙이다. fake-pg · traffic-bot은 Rust로 옮기므로 적용 대상이 아니며, Rust 규칙은 ADR-0015 구현 결정 표를 따른다: `rustfmt`, `clippy -D warnings`, `tracing`, `thiserror`, `cargo test` + 진짜 PostgreSQL, 소스 주석 금지, 금액 `i64`, 시각 UTC, 시크릿 로그 금지.
+> (2026-11-01) 이 문서는 Kotlin 코드 규칙이다. fake-pg · traffic-bot은 Rust로 옮기므로 적용 대상이 아니며, Rust 규칙은 ADR-0015 구현 결정 표를 따른다: `rustfmt`, `clippy -D warnings`, `tracing`, `thiserror`, `cargo test` + 진짜 PostgreSQL, 테스트는 크레이트 `tests/`(인라인 `#[cfg(test)] mod tests` 금지), 소스 주석 금지, 금액 `i64`, 시각 UTC, 시크릿 로그 금지.
 
 > 상태: Accepted · 2026-10-16 · 기준: lab-server 실제 코드 + 이 문서의 FDS 고유 규칙
 

@@ -205,7 +205,7 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 - 봇의 금액 분포는 페르소나별 log-normal이다. 시나리오와 rate는 제어 API로 바꿀 수 있게 한다.
 - **봇 제어의 첫 클라이언트는 Discord이고 `sim-console`은 그다음이다** (SIM001 §5.5, 2026-10-27). Discord 어댑터도 명령을 커맨드로 바꿔 application을 부르는 일만 한다. 봇 토큰은 env `DISCORD_BOT_TOKEN`으로만 받고 로그에 남기지 않는다. 명령은 슬래시 명령이고 라이브러리는 `serenity`다 (ADR-0015).
 - **봇 입력 경로는 콘솔 · Discord · Slack 셋이다** (`ControlClient`, SIM001 §5.6, 2026-10-30). 명령은 "시나리오 실행"(`run` · `status` · `cancel`)이고, 명령 하나가 따라잡기 후 끝나는 실행 하나다. 동시에 온 요청은 대기열에 쌓이며, 넣기·꺼내기·취소는 핸들러가 원자적으로 한다 (adapter가 판단하지 않는다). 실행 간 오염은 userId에 `runKey`(runId 끝 8자)를 넣어 막는다. FDS 쪽에 실행 표시를 보게 하지 않는다.
-- **봇 제어 화면(`lab-server/frontend`)은 봇 제어 API의 클라이언트일 뿐이다.** 상태를 갖지 않고, Kafka·fake-pg에 직접 붙지 않으며, 규칙(409 등)을 따로 판단하지 않는다. 봇에 CORS를 열지 않고 `lab-server` dashboard(`/dash-api/fds/**`)가 중계한다 (SIM001 §5.2). 봇에는 인증이 없으므로 포트를 호스트에 열지 않는다. 화면이 하는 일은 전부 curl로도 할 수 있어야 한다 (SIM001 §5.4).
+- **봇 제어 화면(`lab-server/frontend`)은 봇 제어 API의 클라이언트일 뿐이다.** 상태를 갖지 않고, Kafka·fake-pg에 직접 붙지 않으며, 규칙(409 등)을 따로 판단하지 않는다. 봇에 CORS를 열지 않는다. `lab-server` dashboard 중계(`/dash-api/fds/**`)를 공개 경로로 켤지는 미결정이다 (SIM001 §5.2). 봇에는 인증이 없으므로 포트를 호스트에 열지 않는다. 화면이 하는 일은 전부 curl로도 할 수 있어야 한다 (SIM001 §5.4).
 - 봇의 시간·난수는 seed를 줄 수 있게 만든다. 같은 seed면 같은 거래열이 나와야 품질 리포트를 재현할 수 있다.
 - 콜드스타트는 **가상 시계 따라잡기**로 푼다: `T0 − 90일`에서 출발해 현재를 따라잡고(`CATCH_UP`) 실시간(`REALTIME`)으로 바뀐다. 가상 시계는 벽시계를 앞지르지 않는다 (`docs/design/SIM001-traffic-simulation.md`).
 - Kafka 레코드 timestamp는 **발행 시각 그대로** 둔다. `approvedAt`을 넣으면 보존 7일 때문에 과거 거래가 바로 삭제 대상이 된다.
@@ -215,7 +215,7 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 
 ## 인프라 (홈서버 공유, ADR-0008)
 
-- 공유 인프라: `infra-postgres`(pg16, 5432), `infra-redis`(redis 8, 호스트 6380, requirepass), `infra-kafka`(4.0.2 단일 브로커, 내부 `kafka:9092`, 호스트 `:9094`), Pinpoint 3.1.1(`pinpoint-collector` 9991~9993). 네트워크는 `infra-net`(external) + `fds-net`.
+- 공유 인프라: `infra-postgres`(pg16, 5432), `infra-redis`(redis 8, 호스트 6380, requirepass), `infra-kafka`(4.4.0 단일 브로커, 내부 `kafka:9092`, 호스트 `:9094`), Pinpoint 3.1.1(`pinpoint-collector` 9991~9993). 네트워크는 `infra-net`(external) + `fds-net`.
 - 격리: DB는 `fds_*`, Redis는 `fds:` prefix, 토픽은 `payment.*` / `fds.*` / `sim.*`.
 - **Pinpoint 전용 Redis(6381)는 쓰지 않는다.** Redis는 `infra-redis`만 쓴다.
 - **Kafka 브로커는 토픽 자동 생성이 켜져 있고 기본 파티션이 1이다.** 토픽 생성 스크립트를 앱보다 먼저 실행하고, 앱은 기동할 때 토픽의 파티션 수를 검증한다. **파티션 수는 나중에 늘리지 않는다.** 늘리면 키→파티션 매핑이 바뀌어 사용자 순서가 깨진다. 바꿔야 하면 `v{N+1}` 토픽으로 옮긴다. RF는 1이다.

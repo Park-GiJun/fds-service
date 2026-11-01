@@ -172,11 +172,12 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 ### 5.2 접근 경로
 봇은 FDS 바깥이라 gateway 뒤에 두지 않는다. 호스트에 포트를 노출하지 않는다(ADR-0008).
 
-**(2026-11-02, 사용자 결정) 제어 경로는 `lab-server` dashboard 중계다.** 브라우저 → `lab-server` nginx → dashboard `/dash-api/fds/**` → `TRAFFIC_BOT_URL`의 봇 19322. 이전의 "SSH 터널로만 접근"을 대체한다.
-- 로그인한 사용자는 `lab-server` 공개 주소에서 시뮬레이션을 제어할 수 있다. 시뮬레이션 트래픽과 공유 인프라 부하를 만들 수 있는 권한이 `lab-server` 로그인에 묶인다.
-- 봇은 dashboard가 닿는 Docker 네트워크에 있어야 한다. 어느 네트워크를 쓸지는 봇 배포(`deploy/docker-compose.yml`)를 만들 때 정한다.
+**(2026-11-02) 미결정: 공개 경로로 제어를 열지.** 이전 규칙은 "SSH 터널로만 접근"이다. `lab-server`에는 브라우저 → nginx → dashboard `/dash-api/fds/**` → `TRAFFIC_BOT_URL`의 봇 19322로 가는 중계가 구현되어 있지만, 이 경로를 쓰기로 승인한 것은 아니다. `TRAFFIC_BOT_URL`이 비어 있어 아직 봇에 연결되지 않는다.
+- 이 중계를 그대로 켜면 로그인한 사용자 누구나 공개 주소에서 시뮬레이션을 돌려 공유 인프라에 부하를 줄 수 있다. N100 한 대에서 Kafka와 DB를 함께 쓴다.
+- 선택지: SSH 터널 유지 / 중계 + 관리자 계정만 허용 + 서버에서 rate 상한 강제 / 로그인만으로 허용.
+- 중계를 쓰면 봇은 dashboard가 닿는 Docker 네트워크에 있어야 한다. 어느 네트워크를 쓸지는 봇 배포(`deploy/docker-compose.yml`)를 만들 때 정한다.
 - 인증은 `lab-server` 쪽이 맡고 봇 자체에는 인증이 없다. 그래서 봇 포트를 호스트에 열면 안 된다.
-- curl로 직접 부를 때는 SSH 터널을 그대로 쓸 수 있다.
+- curl로 직접 부를 때는 SSH 터널을 쓴다.
 
 ### 5.3 실행 명세 (`sim.run.started.v1`)
 - 실행을 시작하면 봇이 명세를 **`sim.run.started.v1`**(key = `runId`, 파티션 1)에 발행한다. 품질 리포트는 정답·알림과 함께 이 토픽을 읽는다 (§7.2).

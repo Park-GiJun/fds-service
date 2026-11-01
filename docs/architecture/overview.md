@@ -43,7 +43,7 @@ flowchart LR
   end
 
   DSC -- "제어 명령 (봇이 여는 연결)" --> BOT
-  CON -- "제어 API (lab-server dashboard 중계)" --> BOT
+  CON -- "제어 API (경로 미결정, SIM001 §5.2)" --> BOT
   BOT -- "HTTP 결제 요청" --> PG
   BOT -. "sim.ground-truth.recorded.v1" .-> K
   PG -- "payment.transaction.authorized.v1" --> K

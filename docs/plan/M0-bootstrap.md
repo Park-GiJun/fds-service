@@ -289,7 +289,12 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [ ] 3. Discord로 시나리오 실행(`/sim run <시나리오>`) → 봇이 거래열을 fake-pg에 보내고 따라잡기 후 끝난다. 실행 중 두 번째 요청은 대기열에 쌓인다 (SIM001 §5.6)
 - [ ] 4. 이상 거래 → detection 평가 → `fds.alert.raised.v1` → alert-service 알림 수신. detection · alert 구현이 먼저 있어야 하고, 알림 adapter(Discord 등)는 F001 미결 #1에서 정한다
 - [x] (2026-11-02) traffic-bot web 서버(19322): `POST /api/sim/echo` · `GET /api/sim/runs/current` (SIM001 §5.1)
-- [x] (2026-11-02) `lab-server`에 FDS 탭과 dashboard 중계 추가 (저쪽 커밋 `1a2f76b` · `719b08f` · `e4acf6d`, SIM001 §5.2 · §5.4). 제어 경로를 SSH 터널에서 dashboard 중계로 바꿨다
+- [x] (2026-11-02) `lab-server`에 FDS 탭과 dashboard 중계 추가 (저쪽 커밋 `1a2f76b` · `719b08f` · `e4acf6d`, SIM001 §5.2 · §5.4). 공개 경로로 켤지는 미결정이다
+- [ ] 봇 제어 공개 경로 결정: SSH 터널 유지 / 중계 + 관리자 전용 + rate 상한 / 로그인만 (SIM001 §5.2)
+- [ ] 홈서버 토픽 재생성: 2026-11-01 Kafka 업그레이드로 토픽 · 메시지 · 오프셋이 전부 삭제됐다. Jenkins 잡 `fds-service`를 실행하면 `create-topics.sh`의 9개를 만든다
+- [ ] Jenkins 잡 활성화: `Jenkinsfile`을 push하고 Jenkins에서 설정을 다시 읽는다. 빌드 · 배포 단계는 Dockerfile과 compose를 만들 때 추가
+- [ ] 로컬 `infra/compose.yaml`의 Kafka 이미지 4.0.2를 홈서버 4.4.0과 맞출지 확인
+- [ ] FDS 메모리 예산 재계산: 가용 메모리가 17.4GB에서 약 14GB로 줄었다 (ADR-0008)
 - [ ] 봇 제어 API 나머지 구현과 필드 이름 확정 (SIM001 §5.1 표). 지금은 `echo` · `runs/current`뿐이다
 - [ ] 봇 배포: dashboard와 같은 Docker 네트워크에 두고, `lab-server` Secret에 `TRAFFIC_BOT_URL` 설정
 - [ ] 5. 봇 제어 화면 종단 확인 (SIM001 §5.4). 이전 계획: `sim-console` (ADR-0002 개정 2026-10-20): React + Vite + TypeScript, 봇 제어 API 클라이언트. **봇 제어 API가 먼저 있어야 한다.** 순서는 fake-pg 마무리 → 봇 제어 API → Discord 제어(SIM001 §5.5) → 콘솔 (2026-10-27). 스캐폴드할 때 `.gitignore`에 `node_modules`·`dist`를 넣는다

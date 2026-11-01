@@ -431,7 +431,7 @@ simulation/fake-pg/
    │  ├─ command.rs                AuthorizePaymentCommand · AuthorizePaymentResult
    │  └─ handler.rs                §6.1 1~5단계, 재시도 최대 3회
    └─ infrastructure/
-      ├─ web/payment/              POST /v1/payments, DTO, 오류 → HTTP 변환
+      ├─ web/payment.rs            POST /v1/payments, DTO, 오류 → HTTP 변환
       ├─ db/payment_ledger.rs      sqlx 조회 · 추가
       └─ kafka/                    rdkafka producer, 기동 시 파티션 수 검증
 ```

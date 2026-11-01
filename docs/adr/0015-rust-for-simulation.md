@@ -32,7 +32,7 @@ fake-pg와 traffic-bot은 FDS 바깥 시스템이고, FDS와는 HTTP가 아니�
 | 항목 | 제안 · 선택지 |
 |---|---|
 | Slack 연결 | SIM001 §5.6의 Bolt for Java 제안을 쓸 수 없다. Discord 다음에 순서와 함께 정한다 |
-| CI | (2026-11-02) 홈서버 Jenkins(`ci-jenkins`)에 잡 `fds-service`를 둔다 (사용자 지시). 루트 `Jenkinsfile`은 지금 토픽 생성만 한다. 빌드 · 배포 단계는 Dockerfile과 `deploy/docker-compose.yml`을 만들 때 넣는다. `teamcity.toml` 관련 여부는 미정 |
+| CI | (2026-11-02) 홈서버 Jenkins(`ci-jenkins`)에 잡 `fds-service`를 둔다 (사용자 지시). 루트 `Jenkinsfile`은 지금 토픽 생성만 한다. 빌드 · 배포 단계는 Dockerfile과 `deploy/docker-compose.yml`을 만들 때 넣는다. TeamCity는 쓰지 않는다 |
 
 ## 대안
 - **Spring Boot 유지 (ADR-0013)**: 저장소 스택이 하나로 남고 contracts를 그대로 쓴다. 사용자가 Rust를 택했다.

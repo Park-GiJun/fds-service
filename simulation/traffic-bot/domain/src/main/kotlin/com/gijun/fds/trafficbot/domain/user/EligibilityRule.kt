@@ -8,9 +8,9 @@ data class EligibilityRule(
     val windowDays: Int,
 ) {
     init {
-        require(minCount >= 1) { "minCount must be >= 1: $minCount" }
-        require(minSpanDays >= 0) { "minSpanDays must be >= 0: $minSpanDays" }
-        require(windowDays >= minSpanDays) { "windowDays must be >= minSpanDays: $windowDays < $minSpanDays" }
+        require(minCount >= 1) { "minCount 는 1 이상이어야 한다: $minCount" }
+        require(minSpanDays >= 0) { "minSpanDays 는 0 이상이어야 한다: $minSpanDays" }
+        require(windowDays >= minSpanDays) { "windowDays 는 minSpanDays 이상이어야 한다: $windowDays < $minSpanDays" }
     }
 
     fun toSpecV1(): EligibilitySpecV1 =

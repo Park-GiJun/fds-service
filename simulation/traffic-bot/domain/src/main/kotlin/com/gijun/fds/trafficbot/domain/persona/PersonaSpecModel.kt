@@ -11,11 +11,11 @@ data class PersonaSpecModel(
     val fixedAmountsKrw: List<Long>,
 ) {
     init {
-        require(ratioPercent in 0..100) { "ratioPercent must be in 0..100: $ratioPercent" }
-        require(medianKrw >= 100) { "medianKrw must be >= 100: $medianKrw" }
-        require(sigma >= 0.0) { "sigma must be >= 0: $sigma" }
-        require(dailyRate > 0.0) { "dailyRate must be > 0: $dailyRate" }
-        require(fixedAmountsKrw.all { it >= 100 }) { "fixedAmountsKrw must be >= 100: $fixedAmountsKrw" }
+        require(ratioPercent in 0..100) { "ratioPercent 는 0 이상 100 이하여야 한다: $ratioPercent" }
+        require(medianKrw >= 100) { "medianKrw 는 100 이상이어야 한다: $medianKrw" }
+        require(sigma >= 0.0) { "sigma 는 0 이상이어야 한다: $sigma" }
+        require(dailyRate > 0.0) { "dailyRate 는 0 보다 커야 한다: $dailyRate" }
+        require(fixedAmountsKrw.all { it >= 100 }) { "fixedAmountsKrw 는 모두 100 이상이어야 한다: $fixedAmountsKrw" }
     }
 
     fun toSpecV1(): PersonaSpecV1 =

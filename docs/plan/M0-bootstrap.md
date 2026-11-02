@@ -101,7 +101,7 @@ lab-server 값을 출발점으로 쓰고, **최신 patch를 확인해서 고정�
 | ktlint | - | 최신 | **1.8.0** | Spotless에서 지정 |
 | kotlin-logging | - | 최신 | **8.0.4** | `io.github.oshai:kotlin-logging-jvm` |
 | Pinpoint agent | - | collector와 같은 버전 | **3.1.1** | collector 3.1.1 (ADR-0008) |
-| ~~JDA (traffic-bot)~~ (2026-11-01 삭제, ADR-0015) | - | 최신 | **6.7.0** | (2026-10-27) Discord 제어 클라이언트 (SIM001 §5.5). 2026-09-20 릴리스. 음성 미사용이라 `club.minnced:opus-java`를 제외한다 |
+| JDA (traffic-bot) | - | 최신 | **6.7.0** | (2026-10-27) Discord 제어 클라이언트 (SIM001 §5.5). 2026-09-20 릴리스. 음성 미사용이라 `club.minnced:opus-java`를 제외한다 |
 
 > 조사일 2026-10-18. 출처: Maven Central 메타데이터, `spring-boot-dependencies:4.1.1` BOM, start.spring.io 호환표, Kotlin 공식 KGP–Gradle 호환표.
 > Kotlin 호환 확인: Ktor 3.6.0(stdlib 2.3.21 요구), Kotest 6.2.6·MockK 1.14.11(2.2.21 이상), Exposed 1.5.x(2.3 라인)이 모두 Kotlin 2.3.21과 맞는다.
@@ -255,14 +255,44 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 >
 > **2026-10-27: Spring Boot + 헥사고날로 전환했다 (ADR-0013).** fake-pg · traffic-bot의 Ktor 구현을 지우고 `simulation/<app>/{domain,app}` 골격(진입점 · `application.yml` 포트 · 헥사고날 패키지 `.gitkeep`)만 남겼다. 아래 `[x]` 항목은 Ktor 구현의 기록이며 지금 코드는 없다(git 히스토리 `c3cd0cd` 이전). `V1__payment_ledger.sql`과 contracts는 그대로다.
 >
-> **2026-11-01: fake-pg · traffic-bot을 둘 다 Rust로 만들기로 했다 (ADR-0015, 사용자 결정).** SIM001 §2~§7 동작 설계는 유효하다. 아래 Spring · Ktor 전제 항목은 기록이다.
+> 2026-11-01: fake-pg · traffic-bot을 둘 다 Rust로 만들기로 했다 (ADR-0015).
+>
+> **2026-11-02: Rust를 버리고 Kotlin + Spring Boot로 돌아왔다 (ADR-0016, 사용자 결정).** SIM001 §2~§7 동작 설계는 유효하다. Ktor · Rust 구현 기록은 아래에 남긴다.
+
+- [x] (2026-11-02) ADR-0016: Kotlin + Spring Boot로 복귀. `simulation/{fake-pg,traffic-bot}` · JDA · settings를 `26fbf19`로 복원하고 Rust workspace 삭제
+- [ ] ADR-0013 미정 항목 결정: `libs/shared` 사용 여부, Kafka 클라이언트(spring-kafka / `kafka-clients`), 봇 HTTP 클라이언트
+- [ ] fake-pg 재구현 (Spring Boot + 헥사고날, SIM001 §2.4 · §6 동작 설계는 유효)
+- [ ] traffic-bot 재구현 (SIM001 §2~§5). domain 모델과 Discord `/echo`까지 있다. `SimulationClock` · `RunRandom` · `IdempotencyKeys`는 `dcadef0`을 참고해 다시 만든다
+- [ ] 쓰지 않게 된 `fds.ktor-app` 플러그인 · 버전 카탈로그의 Ktor 항목 정리
+
+**종단 확인 순서 (2026-10-27, 사용자 결정).** 단계마다 앞 단계가 실제로 동작하는 것을 본 뒤 넘어간다. 봇 제어의 첫 클라이언트는 Discord다 (SIM001 §5.5)
+- [x] 0. (2026-10-27) Discord 어댑터 위치 · 라이브러리 · 명령 형식 결정: traffic-bot `inbound/discord`, JDA, 슬래시 명령 (ADR-0013, SIM001 §5.5)
+- [x] (2026-10-30) 입력 경로(콘솔 · Discord · Slack) · 시나리오 실행(`run` · `status` · `cancel`) · 대기열 · 실행 간 userId 분리(`u_<runKey>_<6자리>`) 결정 (SIM001 §5.5 · §5.6 · §7.5, naming §1 · §10). 남은 결정은 SIM001 §5.6 미결 표
+- [x] 1. (2026-11-01) Discord 명령 → traffic-bot이 받아 로그를 찍는다. 연결 확인용 `/echo`로 확인 (SIM001 §5.5).
+- [ ] 2. traffic-bot → fake-pg 승인 1건 (`Idempotency-Key`, 발행 ack 후 200, 토픽에 레코드 1건)
+- [ ] 3. Discord로 시나리오 실행(`/sim run <시나리오>`) → 봇이 거래열을 fake-pg에 보내고 따라잡기 후 끝난다. 실행 중 두 번째 요청은 대기열에 쌓인다 (SIM001 §5.6)
+- [ ] 4. 이상 거래 → detection 평가 → `fds.alert.raised.v1` → alert-service 알림 수신. detection · alert 구현이 먼저 있어야 하고, 알림 adapter(Discord 등)는 F001 미결 #1에서 정한다
+- [ ] traffic-bot web 서버(19322): `POST /api/sim/echo` · `GET /api/sim/runs/current` (SIM001 §5.1)
+- [x] (2026-11-02) `lab-server`에 FDS 탭과 dashboard 중계 추가 (저쪽 커밋 `1a2f76b` · `719b08f` · `e4acf6d`, SIM001 §5.2 · §5.4). 공개 경로로 켤지는 미결정이다
+- [ ] 봇 제어 공개 경로 결정: SSH 터널 유지 / 중계 + 관리자 전용 + rate 상한 / 로그인만 (SIM001 §5.2)
+- [x] (2026-11-02) 홈서버 토픽 재생성: 2026-11-01 Kafka 업그레이드로 토픽 · 메시지 · 오프셋이 전부 삭제됐다. Jenkins 잡 `fds-service`를 실행하면 `create-topics.sh`의 9개를 만든다
+- [x] (2026-11-02) Jenkins 잡 활성화: `Jenkinsfile`을 push하고 Jenkins에서 설정을 다시 읽는다.
+- [ ] Jenkins 잡에 빌드 · 배포 단계 추가 (Dockerfile과 compose를 만들 때)
+- [ ] 로컬 `infra/compose.yaml`의 Kafka 이미지 4.0.2를 홈서버 4.4.0과 맞출지 확인
+- [ ] FDS 메모리 예산 재계산: 가용 메모리가 17.4GB에서 약 14GB로 줄었다 (ADR-0008)
+- [ ] 봇 제어 API 구현과 필드 이름 확정 (SIM001 §5.1 표)
+- [ ] 봇 배포: dashboard와 같은 Docker 네트워크에 두고, `lab-server` Secret에 `TRAFFIC_BOT_URL` 설정
+- [ ] 5. 봇 제어 화면 종단 확인 (SIM001 §5.4). 이전 계획: `sim-console` (ADR-0002 개정 2026-10-20): React + Vite + TypeScript, 봇 제어 API 클라이언트. **봇 제어 API가 먼저 있어야 한다.** 순서는 fake-pg 마무리 → 봇 제어 API → Discord 제어(SIM001 §5.5) → 콘솔 (2026-10-27). 스캐폴드할 때 `.gitignore`에 `node_modules`·`dist`를 넣는다
+- [ ] Slack adapter (`inbound/slack`). 순서 · 연결 방식은 SIM001 §5.6 미결
+
+**구현 기록: Rust 구현 (코드 없음, `a45a07c`).** 할 일 목록이 아니다. 실제 DB · 브로커 확인 결과는 새 구현의 비교 기준으로 쓴다
 
 - [x] (2026-11-01) ADR-0015 구현 결정: `domain` + `app` 크레이트, `simulation/` workspace, `axum` · `tokio` · `sqlx` · `rdkafka` · `serenity`, Rust 컨벤션, `simulation/Dockerfile`. 남은 미정은 Slack · CI
 - [x] (2026-11-01) Kotlin 모듈 `simulation/{fake-pg,traffic-bot}` · JDA 버전 항목 · settings 등록 삭제 (ADR-0015). 코드는 git 히스토리 22b8848 이전에 있다
 - [x] (2026-11-01) `simulation/` workspace 생성: `contracts` · `fake-pg/{domain,app}` · `traffic-bot/{domain,app}` 빈 크레이트. `cargo check` · `cargo test` 통과
 - [x] (2026-11-01) `rdkafka` Windows 빌드 확인 (ADR-0015): `rdkafka` 0.39 + `cmake-build`, CMake 4.4.5, MSVC 14.44로 빌드하고 `acks=all` · idempotence · `murmur2_random` 설정이 통과했다. 홈서버 브로커 메타데이터로 `payment.transaction.authorized.v1` 12 파티션을 읽었다. 레코드 발행 ack는 확인하지 않았다 (아래 fake-pg 확인 항목)
 - [x] (2026-11-01) 개발 PC에 CMake 4.4.4 설치 (`rdkafka` `cmake-build`에 필요)
-- [ ] `simulation/Dockerfile`에 CMake · C++ 컴파일러를 넣는다
+- (미완) `simulation/Dockerfile`에 CMake · C++ 컴파일러를 넣는다
 - [x] (2026-11-01) `rustfmt` · `clippy` 컴포넌트 설치
 - [x] (2026-11-01) Kotlin으로 진행했던 traffic-bot을 Rust로 이식: `sim-contracts`(envelope · `RunStartedV1` · `Scenario` · `SimulationPhase` · `UserId`, 스냅샷 비교 테스트), domain(`SimulationClock` · `RunRandom` · `IdempotencyKeys` · `Persona` · `PersonaSpecModel` · `RunSpecModel` · `RunStatus` · `EligibilityRule`), app(`application/echo` · `config` · `infrastructure/discord`). 기동 · 명령 등록 · Discord 연결 확인
 - [x] (2026-11-01) traffic-bot 테스트 삭제. Rust 테스트 코드는 계약 스냅샷 비교만 남긴다 (ADR-0015)
@@ -275,35 +305,14 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
   - [x] (2026-11-02) `POST /v1/payments`: `Idempotency-Key` 필수, 원장 `AUTHORIZED → PUBLISHED`, 발행 ack 후 200, 같은 키 · 다른 본문 422, `approvedAt` 마이크로초 절단, 선택 필드 `simulatedApprovedAt`(미래면 거부) (SIM001 §6.1)
   - [x] (2026-11-02) curl로 확인: 같은 키 재요청이면 같은 `txnId`에 발행 1건, 토픽 레코드 1건, envelope가 contracts 스냅샷과 같다, 브로커를 내리면 503 후 복구하고 재시도하면 같은 `txnId`, 같은 키 병렬 요청에도 발행 판정 1건
     - (2026-11-02) 실제 DB · 브로커로 확인. 사용자 `u_smoke_1793551007_{a,b,c,d}` 기록과 레코드 4건이 남았다. 같은 키 재요청은 같은 `txnId`에 재발행 없음, 다른 금액 422, 미래 시각 400 + 기록 없음, 과거 `simulatedApprovedAt`은 마이크로초로 절단. 잘못된 브로커 주소로 503을 낸 뒤 정상 서버로 재시도하면 같은 `txnId`로 발행. 같은 키 병렬 8건은 전부 같은 `txnId`, 원장 2행, 레코드 1건. envelope 키가 스냅샷과 같고 `occurredAt = approvedAt`, 레코드 timestamp는 발행 시각. 파티션 4건이 Java murmur2를 Python으로 옮겨 계산한 값과 일치 (실제 Java 클라이언트로 재본 것은 아니다). UNIQUE 재조회 분기를 실제로 탔는지와 3회 초과 503은 확인하지 못했다
-- [ ] traffic-bot 재구현 (Rust, SIM001 §2~§5). domain 모델과 `/echo`는 이식했다
-  - [ ] 봇 HTTP 클라이언트 결정 (ADR-0015에서 구현할 때 정하기로 했다)
-  - [ ] 다음 순서로 만든다: 제어 API(§5.1) → 거래 생성 → 정답 · 실행 명세 발행(§5.3)
+- (미완) traffic-bot 재구현 (Rust, SIM001 §2~§5). domain 모델과 `/echo`는 이식했다
+  - (미완) 봇 HTTP 클라이언트 결정 (ADR-0015에서 구현할 때 정하기로 했다)
+  - (미완) 다음 순서로 만든다: 제어 API(§5.1) → 거래 생성 → 정답 · 실행 명세 발행(§5.3)
 - [x] (2026-11-01) `RunStartedV1` · `Scenario`를 Kotlin 스냅샷과 비교하는 테스트 (`simulation/contracts/tests/snapshots.rs`, ADR-0015)
 - [x] (2026-11-02) `TransactionAuthorizedV1`을 `sim-contracts`에 정의하고 스냅샷과 비교 (ADR-0015)
-- [ ] `GroundTruthRecordedV1`을 `sim-contracts`에 정의하고 스냅샷과 비교 (ADR-0015)
-- [ ] 쓰지 않게 된 `fds.ktor-app` 플러그인 · 버전 카탈로그의 Ktor 항목 정리
+- (미완) `GroundTruthRecordedV1`을 `sim-contracts`에 정의하고 스냅샷과 비교 (ADR-0015)
 
-**종단 확인 순서 (2026-10-27, 사용자 결정).** 단계마다 앞 단계가 실제로 동작하는 것을 본 뒤 넘어간다. 봇 제어의 첫 클라이언트는 Discord다 (SIM001 §5.5)
-- [x] 0. (2026-10-27) Discord 어댑터 위치 · 라이브러리 · 명령 형식 결정: traffic-bot `inbound/discord`, JDA, 슬래시 명령 (ADR-0013, SIM001 §5.5)
-- [x] (2026-10-30) 입력 경로(콘솔 · Discord · Slack) · 시나리오 실행(`run` · `status` · `cancel`) · 대기열 · 실행 간 userId 분리(`u_<runKey>_<6자리>`) 결정 (SIM001 §5.5 · §5.6 · §7.5, naming §1 · §10). 남은 결정은 SIM001 §5.6 미결 표
-- [x] 1. (2026-11-01) Discord 명령 → traffic-bot이 받아 로그를 찍는다. 연결 확인용 `/echo`로 확인 (SIM001 §5.5). Rust 구현에서도 Discord에서 호출해 수신 로그와 응답까지 사람이 확인했다 (2026-11-01, ADR-0015)
-- [ ] 2. traffic-bot → fake-pg 승인 1건 (`Idempotency-Key`, 발행 ack 후 200, 토픽에 레코드 1건)
-- [ ] 3. Discord로 시나리오 실행(`/sim run <시나리오>`) → 봇이 거래열을 fake-pg에 보내고 따라잡기 후 끝난다. 실행 중 두 번째 요청은 대기열에 쌓인다 (SIM001 §5.6)
-- [ ] 4. 이상 거래 → detection 평가 → `fds.alert.raised.v1` → alert-service 알림 수신. detection · alert 구현이 먼저 있어야 하고, 알림 adapter(Discord 등)는 F001 미결 #1에서 정한다
-- [x] (2026-11-02) traffic-bot web 서버(19322): `POST /api/sim/echo` · `GET /api/sim/runs/current` (SIM001 §5.1)
-- [x] (2026-11-02) `lab-server`에 FDS 탭과 dashboard 중계 추가 (저쪽 커밋 `1a2f76b` · `719b08f` · `e4acf6d`, SIM001 §5.2 · §5.4). 공개 경로로 켤지는 미결정이다
-- [ ] 봇 제어 공개 경로 결정: SSH 터널 유지 / 중계 + 관리자 전용 + rate 상한 / 로그인만 (SIM001 §5.2)
-- [x] (2026-11-02) 홈서버 토픽 재생성: 2026-11-01 Kafka 업그레이드로 토픽 · 메시지 · 오프셋이 전부 삭제됐다. Jenkins 잡 `fds-service`를 실행하면 `create-topics.sh`의 9개를 만든다
-- [x] (2026-11-02) Jenkins 잡 활성화: `Jenkinsfile`을 push하고 Jenkins에서 설정을 다시 읽는다.
-- [ ] Jenkins 잡에 빌드 · 배포 단계 추가 (Dockerfile과 compose를 만들 때)
-- [ ] 로컬 `infra/compose.yaml`의 Kafka 이미지 4.0.2를 홈서버 4.4.0과 맞출지 확인
-- [ ] FDS 메모리 예산 재계산: 가용 메모리가 17.4GB에서 약 14GB로 줄었다 (ADR-0008)
-- [ ] 봇 제어 API 나머지 구현과 필드 이름 확정 (SIM001 §5.1 표). 지금은 `echo` · `runs/current`뿐이다
-- [ ] 봇 배포: dashboard와 같은 Docker 네트워크에 두고, `lab-server` Secret에 `TRAFFIC_BOT_URL` 설정
-- [ ] 5. 봇 제어 화면 종단 확인 (SIM001 §5.4). 이전 계획: `sim-console` (ADR-0002 개정 2026-10-20): React + Vite + TypeScript, 봇 제어 API 클라이언트. **봇 제어 API가 먼저 있어야 한다.** 순서는 fake-pg 마무리 → 봇 제어 API → Discord 제어(SIM001 §5.5) → 콘솔 (2026-10-27). 스캐폴드할 때 `.gitignore`에 `node_modules`·`dist`를 넣는다
-- [ ] Slack adapter (`inbound/slack`). 순서 · 연결 방식은 SIM001 §5.6 미결
-
-**구현 기록: Ktor 구현 (코드 없음, git 히스토리 `c3cd0cd` 이전).** 할 일 목록이 아니다. Rust 구현의 할 일은 위 체크리스트만 본다. 아래는 확인한 사실과 비교 기준으로 남긴다. `(미완)`은 Ktor 구현에서 끝내지 못한 항목이다
+**구현 기록: Ktor 구현 (코드 없음, git 히스토리 `c3cd0cd` 이전).** 할 일 목록이 아니다. 할 일은 위 체크리스트만 본다. 아래는 확인한 사실과 비교 기준으로 남긴다. `(미완)`은 Ktor 구현에서 끝내지 못한 항목이다
 
 - [x] 모듈 `simulation/fake-pg` (`fds.ktor-app`), 패키지 루트 `com.gijun.fds.fakepg`. 빌드 의존성(Exposed R2DBC · kafka-clients · embedded-postgres)만 잡힌 상태
 - (미완) **DB**: Exposed R2DBC를 직접 쓴다 (r2dbc-pool, 재시도 1회, 기동 시 메타데이터 warm-up). 트랜잭션 헬퍼는 fake-pg 안에 작게 둔다 (shared의 `TransactionPort`를 쓰지 않는다). 접속 정보는 env `FAKEPG_DB`, `DB_USERNAME`, `DB_PASSWORD`. `java.util.UUID` 컬럼은 Exposed 1.x에서 `javaUUID()`
@@ -320,7 +329,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
   - [x] 같은 키 → 같은 결과, `txnId` 발급, 원장 기록, 발행 ack 후 200
     - (2026-10-25 결정, SIM001 §6.1 구현 규칙) 단계별 짧은 트랜잭션(발행은 트랜잭션 밖), 중복 재조회 최대 3회, 같은 키·다른 본문 422 `IDEMPOTENCY_KEY_MISMATCH`, 발행 실패도 503 `PG_UNAVAILABLE`, `approvedAt` 마이크로초 절단, ULID 직접 구현
     - (2026-10-25) 구현: `domain/payment`(`PaymentModel` · `PaymentLedgerState.of` · `TxnIdGenerator`) + `service/payment/PaymentService.authorize` + Routes 는 DTO ↔ 모델 변환만(값 객체 검증 실패는 400). 응답 `status` · `txnId` · `approvedAt`. 예외 `IdempotencyKeyMismatchException`(422) · `PaymentDeclinedException`(402) · `PgUnavailableException`(503). 0.1% 서버 장애 판정은 아직 없다 (다음 항목)
-  - [x] (2026-10-23) 거절 규칙 없이 항상 승인. 상시 0.1%는 원장 조회 전에 기록 없이 503 `PG_UNAVAILABLE` (`fake-pg.failure-rate`, 난수 주입, SIM001 §6.2). 2026-11-01에 0.1% 장애는 설계에서 지웠고 Rust 구현에 넣지 않는다
+  - [x] (2026-10-23) 거절 규칙 없이 항상 승인. 상시 0.1%는 원장 조회 전에 기록 없이 503 `PG_UNAVAILABLE` (`fake-pg.failure-rate`, 난수 주입, SIM001 §6.2). 2026-11-01에 0.1% 장애는 설계에서 지웠고 구현에 넣지 않는다
     - (2026-10-25) `domain/payment/ServerFailurePolicy(rate, random).isFailing()`를 `PaymentService.authorize` 맨 앞(재시도 루프 밖, 원장 조회 전)에서 판정. HOCON `fake-pg.failure-rate = 0.001`, 운영 `Random.Default`. 테스트: 장애면 원장 0행·발행 0건, 장애 뒤 같은 키 재시도는 처음 요청처럼 승인, seed 고정 10만 회 중 50~150회, 라우트 503 `PG_UNAVAILABLE`
 - [x] 테스트 (Kotest): 같은 키 재요청이면 같은 `txnId` / 발행 실패 시 503 후 재시도하면 같은 `txnId`로 발행 / 원장에 UPDATE 없이 기록만 쌓임 / 같은 키 동시 요청에서 판정 기록이 하나 / 페이로드 스냅샷. `PaymentLedgerTableTest` 왕복 테스트. DB 테스트는 embedded-postgres를 fake-pg 테스트에서 직접 띄운다 (shared testFixtures를 쓰지 않는다)
   - (2026-10-25) `PaymentServiceTest`(12, 진짜 DB + 발행 대역) · `PaymentRoutesTest`(14) · domain 단위 테스트 · e2e(응답 txnId = 발행 레코드 txnId). 페이로드 스냅샷은 `KafkaPaymentEventPublisherTest`

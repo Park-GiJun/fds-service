@@ -20,7 +20,7 @@ flowchart LR
   DSC["Discord<br/>(봇 제어 명령, 첫 클라이언트)"]
   CON["봇 제어 화면<br/>(lab-server FDS 탭)"]
 
-  subgraph SIM["시뮬레이션 영역 (MSA 외부 시스템 역할, Rust)"]
+  subgraph SIM["시뮬레이션 영역 (MSA 외부 시스템 역할, Spring Boot)"]
     BOT["traffic-bot<br/>코루틴 + 스케줄러"]
     PG["fake-pg<br/>가짜 결제 승인 서버"]
   end
@@ -67,8 +67,8 @@ flowchart LR
 | `api-gateway` | Spring Cloud Gateway (WebFlux) | 운영자 API 진입점, 라우팅 | - | O |
 | `detection-service` | Spring Boot WebFlux + Coroutines | 거래 평가, **사용자 지출 프로필 소유**, 평가 이력 기록 | Redis(profile), PG `fds_detection` | O |
 | `alert-service` | Spring Boot WebFlux + Coroutines | 알림 케이스 저장, 중복 억제, 발송, 운영자 피드백 | PG `fds_alert` | O |
-| `fake-pg` | Rust (ADR-0015) | 결제 승인 흉내, 승인 이벤트 발행 | PG `fds_fakepg` | X (외부 시스템 역할) |
-| `traffic-bot` | Rust (ADR-0015) | 가상 사용자·거래 생성, 이상 시나리오 주입, 정답 발행 | 메모리 (DB 없음) | X |
+| `fake-pg` | Spring Boot WebFlux + Coroutines (헥사고날, ADR-0013) | 결제 승인 흉내, 승인 이벤트 발행 | PG `fds_fakepg` | X (외부 시스템 역할) |
+| `traffic-bot` | Spring Boot WebFlux + Coroutines (헥사고날, ADR-0013) | 가상 사용자·거래 생성, 이상 시나리오 주입, 정답 발행 | 메모리 (DB 없음) | X |
 | 봇 제어 화면 | `lab-server` FDS 탭 (Kotlin/JS) | 봇 제어 API의 클라이언트일 뿐이다. 이 저장소에 두지 않고 `lab-server`에서 개발 · 배포한다 ([SIM001 §5.2 · §5.4](../design/SIM001-traffic-simulation.md)) | 없음 | `lab-server` 배포에 포함 |
 
 서비스 디스커버리(Eureka)는 쓰지 않는다. 서비스 주소는 설정 `fds.services.<svc>.url`(compose 서비스 이름 + 포트)로 준다 ([ADR-0014](../adr/0014-no-service-discovery.md), 2026-10-29).
@@ -91,10 +91,10 @@ flowchart LR
 | 영속성 | **Exposed 1.5.x DSL** (`exposed-r2dbc`) | `TransactionPort`, 수동 SQL 마이그레이션. [ADR-0006](../adr/0006-persistence-exposed-r2dbc.md) |
 | Kafka | `spring-kafka` (Reactor Kafka 미사용, lab-server와 동일) | 수동 ack, concurrency ≤ 파티션 수, 키 `userId`, String + JSON. [ADR-0007](../adr/0007-event-schema-format.md), [ADR-0009](../adr/0009-kafka-client.md) |
 | 캐시/상태 | Redis: **Redisson** / 로컬: **Caffeine** | 프로필 저장소. Lua 미사용, `RBatch` 원자 모드로 갱신. Caffeine은 읽기 위주 데이터만. [ADR-0010](../adr/0010-redis-client.md) |
-| 시뮬레이터 | Rust, Cargo workspace (Gradle 밖, Config 미연결). `axum` · `tokio` · `sqlx` · `rdkafka` · `serenity` | [ADR-0015](../adr/0015-rust-for-simulation.md) (2026-11-01, ADR-0013을 대체) |
+| 시뮬레이터 | Spring Boot 4.1 WebFlux + 헥사고날 (Config 미연결) | [ADR-0013](../adr/0013-spring-hexagonal-for-simulation.md), [ADR-0016](../adr/0016-back-to-spring-for-simulation.md) (2026-11-02, Rust에서 복귀) |
 | 시뮬레이션 콘솔 | React + Vite + TypeScript (npm, Gradle 밖) | 봇 제어 API 클라이언트. [ADR-0002 개정](../adr/0002-ktor-for-simulation.md) |
 | 디스커버리/설정 | Config Server (+ Spring Cloud Bus over Kafka로 refresh). **디스커버리 없음**: 고정 URL `fds.services.<svc>.url` | N100 메모리 예산 주의. [ADR-0008](../adr/0008-homeserver-infra.md), [ADR-0014](../adr/0014-no-service-discovery.md) |
-| APM | Pinpoint (홈서버에 기동되어 있음, **FDS가 첫 연동**) | 시뮬레이션 앱(Rust)에는 agent를 붙일 수 없음 (§7) |
+| APM | Pinpoint (홈서버에 기동되어 있음, **FDS가 첫 연동**) | 코루틴 구간 trace는 일부 끊길 수 있음 (§7) |
 | 테스트 | Kotest(+ property) / MockK, embedded-postgres, Testcontainers(Redis/Kafka), Konsist | JUnit Platform 위에서 실행. [컨벤션 §9](../conventions/code-convention.md) |
 | 포매팅 | ktlint (`ktlint_official`, Spotless) + `.editorconfig` | [컨벤션 §1](../conventions/code-convention.md) |
 
@@ -137,7 +137,7 @@ fds-service/
 ├── gradle/libs.versions.toml    # version catalog
 ├── platform/{config-server, api-gateway}
 ├── services/{detection-service, alert-service}/{domain, app}
-├── simulation/{fake-pg, traffic-bot, contracts, quality-report}   # Rust workspace (Gradle 밖) / quality-report: 일회성 CLI (상주 서비스 아님)
+├── simulation/{fake-pg, traffic-bot, quality-report}   # quality-report: 일회성 CLI (상주 서비스 아님)
 ├── libs/{kernel, shared, contracts}   # kernel: 예외 카테고리(순수) / shared: 기술 공통(TransactionPort …) / contracts: 토픽·페이로드·공유 값 타입
 ├── config-repo/                 # Config Server git backend (search-paths)
 ├── infra/{init-databases.sql, db/<service>/V*.sql, kafka/create-topics.sh, compose.yaml(로컬 개발 + 품질 실행)}
@@ -164,7 +164,7 @@ fds-service/
 ## 7. 관측성
 
 - **Trace**: Pinpoint agent(`-javaagent`)를 모든 JVM 서비스에 붙인다. 홈서버 Pinpoint(3.1.1)에 연동된 프로젝트는 FDS가 처음이다. Phase 0에서 JDK 25 agent 기동까지는 확인했고([ADR-0001](../adr/0001-baseline-stack.md)), WebFlux/coroutine 계측은 스파이크 S1, Kafka header trace 전파는 S5에서 확정한다.
-  - 리스크: (2026-11-01) 시뮬레이션 앱은 Rust라 agent가 없어 trace가 FDS 소비자에서 시작한다 (ADR-0015). Phase 1에서는 **`txnId`를 상관관계 키로** 쓰고 모든 로그에 MDC로 남겨 보완한다.
+  - 리스크: Kotlin coroutine 컨텍스트 전환 구간에서 trace가 끊길 수 있다. Phase 1에서는 **`txnId`를 상관관계 키로** 쓰고 모든 로그에 MDC로 남겨 보완한다.
 - **Metrics** (Actuator/Micrometer): consumer lag, 평가 지연(p50/p99), 룰별 hit 수, 알림 발송 성공/실패, DLT 유입 수.
 - **품질 지표**: 봇 ground truth와 알림을 join해 precision / recall / 탐지 지연을 낸다 (F001 §9).
 

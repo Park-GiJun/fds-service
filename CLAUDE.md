@@ -29,11 +29,11 @@
 - 웹 계층: **Spring WebFlux**. 코드는 Reactor 체인 대신 **코루틴(`suspend`)** 으로 쓴다
 - 영속성: **Exposed DSL(R2DBC)** + PostgreSQL (홈서버 공유 인스턴스, DB-per-service)
 - 메시징: **`spring-kafka`** (Reactor Kafka 미사용) · 캐시/상태: Redis(**Redisson**, Lua 미사용) + Caffeine(로컬) · APM: Pinpoint
-- 시뮬레이션: **Rust** (`traffic-bot`, `fake-pg`, Cargo workspace `simulation/`, Gradle 밖, `axum` · `tokio` · `sqlx` · `rdkafka` · `serenity`, ADR-0015) · 콘솔: **React + Vite + TypeScript** (`sim-console`, npm, Gradle 밖)
+- 시뮬레이션: **Spring Boot + 헥사고날** (`traffic-bot`, `fake-pg`, ADR-0013, ADR-0016)
 
 ## 누가 무엇을 만드는가
 
-**코드는 사용자가 쓴다. Claude는 설계 보조, 문서화, 리뷰, 커밋 히스토리를 맡는다.** 예외: `simulation/`의 Rust 코드는 Claude가 작성한다 (2026-11-02, 사용자 결정).
+**코드는 사용자가 쓴다. Claude는 설계 보조, 문서화, 리뷰, 커밋 히스토리를 맡는다.**
 
 - Claude는 **요청받지 않은 프로덕션 코드를 쓰지 않는다.** 설계 질문에 답하고, 인터페이스·스키마·이벤트 계약 수준까지 제안하고, 요청받으면 리뷰한다.
   설명에 필요한 짧은 스니펫은 괜찮다.
@@ -71,7 +71,7 @@
 - 메시지 key와 value는 `String`, value는 JSON envelope(`eventId`, `eventType`, `schemaVersion`, `occurredAt`, `producer`, `payload`)다.
   호환 규칙: 필드 추가만 허용한다. 삭제나 의미 변경은 `v{N+1}` 토픽으로 한다 (ADR-0007).
 - **직렬화·acks·idempotence 설정은 `config-repo/application.yml` 한 곳에만 둔다.** 서비스 yml에는 group-id만 둔다.
-  예외: 시뮬레이션 앱(fake-pg, traffic-bot)은 Rust라 이 설정을 쓰지 않는다. 같은 값(acks, idempotence)을 앱 설정에 두고, JSON은 contracts의 스냅샷과 비교해 맞춘다 (ADR-0015).
+  예외: Config Server에 붙지 않는 시뮬레이션 앱(fake-pg, traffic-bot)은 자기 `application.yml`에 두고, JSON은 contracts의 `ContractJson`으로 맞춘다 (ADR-0013).
 - 파티션 키: 사용자 단위 순서가 필요한 토픽은 **`userId`**.
 - **`AckMode.MANUAL`**: 처리가 완전히 끝난 뒤에만 `acknowledge()`를 부른다. auto-commit 금지.
 - 리스너 `concurrency` ≤ 파티션 수. 리스너 안에서 레코드 처리를 **별도 코루틴으로 fire-and-forget 하지 않는다** (순서와 ack가 모두 깨진다).
@@ -136,7 +136,7 @@ fds-service/
 ├─ gradle/libs.versions.toml  버전은 여기 한 곳에서만 관리
 ├─ platform/                  config-server · api-gateway
 ├─ services/<svc>/{domain,app}
-├─ simulation/                fake-pg · traffic-bot (Rust workspace, {domain,app}) · contracts (Rust 계약) · quality-report (일회성 CLI)
+├─ simulation/                fake-pg · traffic-bot (Spring Boot, {domain,app}) · quality-report (일회성 CLI)
 ├─ libs/                      kernel · shared · contracts
 ├─ config-repo/               Config Server 백엔드 (application.yml = 공통, <svc>.yml = 포트/DB/group-id)
 ├─ infra/                     init-databases.sql · db/<svc>/V*.sql · kafka/create-topics.sh · compose.yaml(로컬 개발 + 품질 실행, SIM001 §7.5)
@@ -200,10 +200,10 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 ## 시뮬레이션 규칙 (`simulation/*`)
 
 - 봇은 **자기가 심은 이상 거래의 정답**을 `sim.ground-truth.recorded.v1`에 발행한다. 시나리오 이름은 F001 §9 표를 따른다.
-- **시뮬레이션 앱 fake-pg · traffic-bot은 Rust다** (ADR-0015, 2026-11-01). 빌드는 Cargo이고 Gradle 밖이다. SIM001 동작 설계와 포트 · env · 토픽 규칙은 그대로다. 이 문서의 Kotlin · Spring 규칙(서비스 내부 구조, 리액티브 스택, 코드 포매팅)은 두 앱에 적용하지 않는다. 앱마다 `domain` + `app` 크레이트이고, domain은 I/O · 시계 · 난수를 직접 부르지 않는다.
-- FDS 바깥 시스템이므로 Config Server에 붙이지 않는다. 설정은 env다. 페이로드는 `simulation/contracts`(`sim-contracts`)에 Rust로 다시 정의하되 계약의 정본은 `libs/contracts`이고 스냅샷 비교 테스트로 맞춘다. Kafka는 `partitioner=murmur2_random`으로 Java 클라이언트와 키 매핑을 맞춘다. 코드 규칙: `rustfmt`, `clippy -D warnings`, `tracing`, `thiserror`, 소스 주석 금지, 금액 `i64`, 시각 UTC.
+- **시뮬레이션 앱도 Spring Boot(WebFlux + 코루틴) + 헥사고날이다** (ADR-0013, ADR-0016). 모듈은 `simulation/<app>/{domain,app}`이고, 패키지 구조·네이밍은 위 "서비스 내부 구조"를 그대로 따른다 (패키지 루트 `com.gijun.fds.fakepg` · `com.gijun.fds.trafficbot`).
+- FDS 바깥 시스템이므로 Config Server에 붙이지 않는다. 설정은 앱의 `application.yml` + env다. `libs/shared` 사용 여부, Kafka 클라이언트(spring-kafka / `kafka-clients`), 봇 HTTP 클라이언트는 **미정**이다. 구현 전에 ADR-0013에 정한다.
 - 봇의 금액 분포는 페르소나별 log-normal이다. 시나리오와 rate는 제어 API로 바꿀 수 있게 한다.
-- **봇 제어의 첫 클라이언트는 Discord이고 `sim-console`은 그다음이다** (SIM001 §5.5, 2026-10-27). Discord 어댑터도 명령을 커맨드로 바꿔 application을 부르는 일만 한다. 봇 토큰은 env `DISCORD_BOT_TOKEN`으로만 받고 로그에 남기지 않는다. 명령은 슬래시 명령이고 라이브러리는 `serenity`다 (ADR-0015).
+- **봇 제어의 첫 클라이언트는 Discord이고 봇 제어 화면은 그다음이다** (SIM001 §5.5, 2026-10-27). Discord 어댑터도 명령을 커맨드로 바꿔 UseCase를 부르는 일만 한다. 봇 토큰은 env `DISCORD_BOT_TOKEN`으로만 받고 로그에 남기지 않는다. 어댑터는 traffic-bot의 `infrastructure/adapter/inbound/discord`, 라이브러리는 JDA, 명령은 슬래시 명령이다 (ADR-0013).
 - **봇 입력 경로는 콘솔 · Discord · Slack 셋이다** (`ControlClient`, SIM001 §5.6, 2026-10-30). 명령은 "시나리오 실행"(`run` · `status` · `cancel`)이고, 명령 하나가 따라잡기 후 끝나는 실행 하나다. 동시에 온 요청은 대기열에 쌓이며, 넣기·꺼내기·취소는 핸들러가 원자적으로 한다 (adapter가 판단하지 않는다). 실행 간 오염은 userId에 `runKey`(runId 끝 8자)를 넣어 막는다. FDS 쪽에 실행 표시를 보게 하지 않는다.
 - **봇 제어 화면(`lab-server/frontend`)은 봇 제어 API의 클라이언트일 뿐이다.** 상태를 갖지 않고, Kafka·fake-pg에 직접 붙지 않으며, 규칙(409 등)을 따로 판단하지 않는다. 봇에 CORS를 열지 않는다. `lab-server` dashboard 중계(`/dash-api/fds/**`)를 공개 경로로 켤지는 미결정이다 (SIM001 §5.2). 봇에는 인증이 없으므로 포트를 호스트에 열지 않는다. 화면이 하는 일은 전부 curl로도 할 수 있어야 한다 (SIM001 §5.4).
 - 봇의 시간·난수는 seed를 줄 수 있게 만든다. 같은 seed면 같은 거래열이 나와야 품질 리포트를 재현할 수 있다.

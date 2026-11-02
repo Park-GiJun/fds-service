@@ -1,6 +1,6 @@
 # SIM001. 트래픽 시뮬레이션 (traffic-bot · fake-pg)
 
-> 상태: Draft · 작성: 2026-10-18 · 관련: [F001 §9](F001-amount-anomaly-detection.md#9-품질-측정-봇-ground-truth), [ADR-0002](../adr/0002-ktor-for-simulation.md) · [ADR-0013](../adr/0013-spring-hexagonal-for-simulation.md) · [ADR-0015](../adr/0015-rust-for-simulation.md)
+> 상태: Draft · 작성: 2026-10-18 · 관련: [F001 §9](F001-amount-anomaly-detection.md#9-품질-측정-봇-ground-truth), [ADR-0002](../adr/0002-ktor-for-simulation.md) · [ADR-0013](../adr/0013-spring-hexagonal-for-simulation.md) · [ADR-0016](../adr/0016-back-to-spring-for-simulation.md)
 
 FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 문서의 어떤 사정도 알면 안 된다. **FDS 코드에 시뮬레이션 전용 분기를 넣지 않는다.**
 
@@ -14,7 +14,7 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 | §5 | 제어 API, 실행 명세(`sim.run.started.v1`), 시뮬레이션 콘솔(§5.4), 채팅 제어 클라이언트(§5.5), 시나리오 실행과 대기열(§5.6) | **결정됨** (2026-10-18, 콘솔은 2026-10-20, 실시간 트래픽 · 현재 실행 조회 · 실패 처리는 2026-10-26, Discord는 2026-10-27, Slack · 시나리오 실행 · 대기열 · 실행 간 userId 분리는 2026-10-30). §5.6 미결 표가 남아 있다 |
 | §6 | fake-pg 결제 API, 승인–발행 정합성 (장애 주입 없음, §6.2) | **결정됨** (2026-10-18, 2026-10-19 원장식으로 변경, 2026-10-23 장애 주입 제거) |
 | §7 | 품질 리포트 (`simulation/quality-report`), 실행 간 FDS 상태 초기화 | **결정됨** (2026-10-18, 시나리오 실행의 userId 분리는 2026-10-30) |
-| §8 | 시뮬레이션 앱 내부 구조 (헥사고날 대신 가벼운 레이어) | **Superseded** (2026-10-27 ADR-0013, 2026-11-01 ADR-0015: Rust, `domain` + `app` 크레이트) |
+| §8 | 시뮬레이션 앱 내부 구조 (헥사고날 대신 가벼운 레이어) | **Superseded** (2026-10-27, ADR-0013: Spring Boot + 헥사고날) |
 
 ## 2. 시뮬레이션 시계와 콜드스타트
 
@@ -151,7 +151,7 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 | `GET /api/sim/runs/current` | 지금 메모리에 있는 실행(도는 중이거나 마지막에 끝난 것) 하나. 없으면 404. 콘솔이 화면을 다시 띄울 때 `runId` 없이 다시 읽는 용도다 (§5.4, 2026-10-26) |
 | `POST /api/sim/echo` | 연결 확인용 (2026-11-02). 본문 `{"message": "..."}`을 그대로 돌려준다. Discord `/echo`와 같은 핸들러를 부른다 |
 
-- (2026-11-02) 지금 구현된 것은 `POST /api/sim/echo`와 `GET /api/sim/runs/current`다. 거래 생성이 아직 없어 실행이 생기지 않으므로 `current`는 항상 404다. 나머지 경로는 거래 생성과 함께 만든다.
+- (2026-11-02) 이 표의 경로는 아직 구현이 없다. Rust 구현의 `echo` · `runs/current`는 ADR-0016으로 함께 지웠다.
 - (2026-11-02) **필드 이름.** `lab-server` FDS 탭이 이미 아래 이름을 쓴다. 저쪽도 짐작한 이름이라 아직 확정이 아니다. 봇을 만들 때 이 표에서 시작하고, 다르게 정하면 저쪽 `FdsPage.kt`를 함께 고친다.
 
 | 경로 | 필드 |
@@ -216,7 +216,7 @@ Discord도 콘솔과 같은 위치다: **§5.1 제어 API의 클라이언트일 
 - (2026-10-30) **입력 경로는 콘솔 · Discord · Slack 셋이다** (`ControlClient`, 사용자 결정). Slack도 이 절의 규칙을 그대로 따르고, 어댑터는 `infrastructure/adapter/inbound/slack`이다. 세 경로는 같은 UseCase를 부르고, 경로끼리 동시에 들어온 명령의 순서는 봇 application이 정한다 (§5.6 대기열).
 - Discord 명령은 실행 시작 · 상태 조회 · rate 변경 · 즉석 주입 · 정지에 1:1로 대응한다. 새 동작을 만들지 않는다.
   - (2026-10-30) 채팅 명령은 §5.6의 `run` · `status` · `cancel`이다.
-  - (2026-11-01) 예외: `/echo <message>`는 연결 확인용 명령이다 (M0 종단 확인 1단계, 사용자 요청). 입력을 그대로 돌려주고 멘션은 울리지 않는다. 명령은 env `DISCORD_GUILD_ID` 서버에만 길드 명령으로 등록한다. 채널 제한은 아직 없다. (2026-11-01 Rust로 옮겼다: `traffic-bot/app/src/infrastructure/discord/echo.rs`, ADR-0015)
+  - (2026-11-01) 예외: `/echo <message>`는 연결 확인용 명령이다 (M0 종단 확인 1단계, 사용자 요청). 입력을 그대로 돌려주고 멘션은 울리지 않는다. 명령은 env `DISCORD_GUILD_ID` 서버에만 길드 명령으로 등록한다. 채널 제한은 아직 없다.
 - 어댑터는 명령을 커맨드로 바꿔 UseCase를 부르는 일만 한다. `CATCH_UP` 중 rate 변경 · 주입 거절(409에 해당) 같은 규칙은 봇 application이 정하고, Discord는 결과를 메시지로 돌려줄 뿐이다.
 - Discord 연결은 봇이 Discord로 여는 바깥 방향 연결이라, 호스트 포트 노출 금지(§5.2)와 충돌하지 않는다.
 - 봇 토큰은 env(`DISCORD_BOT_TOKEN`)로만 받는다. 기본값을 두지 않고, 토큰을 로그에 남기지 않는다. 명령을 받을 채널 · 서버도 env로 제한한다. Slack 토큰도 같은 규칙이다 (env 이름은 연결 방식과 함께 정한다, §5.6 미결).
@@ -224,8 +224,8 @@ Discord도 콘솔과 같은 위치다: **§5.1 제어 API의 클라이언트일 
 
 | 결정 (2026-10-27, 사용자 확인) | 내용 · 기각한 대안 |
 |---|---|
-| 어댑터 위치 | (2026-11-01 ADR-0015: 경로는 traffic-bot `app` 크레이트의 `infrastructure/discord`다) **traffic-bot의 inbound adapter `infrastructure/adapter/inbound/discord`**. JVM이 늘지 않고 웹 어댑터와 같은 UseCase를 부른다. 기각: 별도 앱이 §5.1 HTTP를 부른다 (프로세스 · 메모리가 하나 더 든다) |
-| 라이브러리 | (2026-11-01 Superseded: **`serenity`**, ADR-0015) **JDA**. 가장 널리 쓰이고 자료가 많다. 기각: Kord(코루틴 친화적이지만 생태계가 작다), Discord4J(Reactor 기반) |
+| 어댑터 위치 | **traffic-bot의 inbound adapter `infrastructure/adapter/inbound/discord`**. JVM이 늘지 않고 웹 어댑터와 같은 UseCase를 부른다. 기각: 별도 앱이 §5.1 HTTP를 부른다 (프로세스 · 메모리가 하나 더 든다) |
+| 라이브러리 | **JDA**. 가장 널리 쓰이고 자료가 많다. 기각: Kord(코루틴 친화적이지만 생태계가 작다), Discord4J(Reactor 기반) |
 | 명령 형식 | **슬래시 명령**. 인자 타입을 Discord가 검증한다. 기각: 접두어 텍스트 명령(파싱을 직접 해야 한다) |
 
 이상 알림을 Discord로 받는 것은 이 절과 다른 일이다. 그것은 alert-service의 알림 adapter이고 F001 §미결 #1을 따른다.
@@ -265,10 +265,10 @@ Discord도 콘솔과 같은 위치다: **§5.1 제어 API의 클라이언트일 
 **미결**
 | 항목 | 제안 · 선택지 |
 |---|---|
-| Slack 연결 방식 · 라이브러리 · 붙이는 시점 | (2026-11-01: Bolt for Java는 Rust에서 쓸 수 없어 다시 정한다, ADR-0015) 제안: Bolt for Java Socket Mode (바깥 방향 연결이라 §5.2와 맞다). Discord와 함께 / Discord 다음 |
+| Slack 연결 방식 · 라이브러리 · 붙이는 시점 | 제안: Bolt for Java Socket Mode (바깥 방향 연결이라 §5.2와 맞다). Discord와 함께 / Discord 다음 |
 | 실행 완료 · 실패 알림 | 제안: 요청을 보낸 채널에 보낸다 (outbound 포트 하나에 Discord · Slack 구현). 콘솔은 다시 읽는다 |
 | §5.1 전체 명세 실행 · rate · 즉석 주입 · `REALTIME` 구간과의 관계 | 시나리오 실행만 남긴다 / 품질 실행용으로 둘 다 둔다. 정해지면 §5.1 · §5.4 콘솔 화면 표를 고친다 |
-| 채팅 adapter의 3초 응답 제한 | (2026-11-01: 아래 코루틴 · JDA · Bolt 표현은 Kotlin 기준이다. 먼저 ack한다는 원칙만 유효하다, ADR-0015) 제안: 먼저 ack(`deferReply` · `ctx.ack()`)하고 adapter가 소유한 `CoroutineScope`에서 UseCase를 부른 뒤 응답을 고친다. JDA · Bolt 이벤트 스레드에서 `runBlocking`하지 않는다 |
+| 채팅 adapter의 3초 응답 제한 | 제안: 먼저 ack(`deferReply` · `ctx.ack()`)하고 adapter가 소유한 `CoroutineScope`에서 UseCase를 부른 뒤 응답을 고친다. JDA · Bolt 이벤트 스레드에서 `runBlocking`하지 않는다 |
 | 시나리오 실행 HTTP 경로 (콘솔 · curl) | §5.1 관계와 함께 정한다 |
 
 ## 6. fake-pg
@@ -340,7 +340,7 @@ fake-pg는 **결제를 받아 승인하고 이벤트를 정직하게 내보내�
 |---|---|---|
 | 이벤트 중복 발행 | detection 멱등(`processed`), alert-service UNIQUE | detection·alert 통합 테스트에서 같은 envelope를 토픽에 두 번 넣는다 (F001 §11) |
 | 사용자 내 순서 뒤바뀜 | F001 §5.5 "순서가 뒤바뀐 이벤트" | detection 통합 테스트에서 `approvedAt`이 거꾸로 된 레코드를 직접 넣는다 (F001 §11) |
-| 응답 지연 | 봇의 타임아웃 · 같은 키 재시도 | fake-pg를 띄워 curl로 확인한다(같은 키 재요청이면 같은 `txnId`, 발행 실패 후 재시도) |
+| 응답 지연 | 봇의 타임아웃 · 같은 키 재시도 | fake-pg 테스트(같은 키 재요청이면 같은 `txnId`, 발행 실패 후 재시도)와 봇 테스트로 확인한다 |
 | 승인 거절 | 거절 결제는 이벤트 · 정답이 없음 | 거절 규칙을 두지 않는다. 계약에 맞는 요청은 항상 승인한다 (아래) |
 
 - 이 테스트들은 FDS 쪽에서 레코드를 직접 만들어 넣으므로 fake-pg를 거칠 때보다 재현이 정확하다. 장애 주입은 원래도 동시성 때문에 seed로 재현되지 않아 품질 실행에서 쓰지 않았다.
@@ -411,44 +411,9 @@ fake-pg는 **결제를 받아 승인하고 이벤트를 정직하게 내보내�
 
 ## 8. 앱 내부 구조 (fake-pg · traffic-bot, 2026-10-21)
 
-> **(2026-11-01) Superseded by [ADR-0015](../adr/0015-rust-for-simulation.md).** 두 앱은 Rust로 만들고 내부 구조는 ADR-0015 구현 결정 표를 따른다. 아래 ADR-0013 안내와 §8.1 ~ §8.3은 기록이다. §8.1의 domain 모델 · 타입 표와 `RunRandom` 난수 규칙은 참고한다. Rust에서 달라진 점: 시각은 `chrono::DateTime<Utc>`, 난수는 크레이트 버전에 영향받지 않게 직접 구현한 `SplitMix64`, `IdempotencyKeys`는 nil 네임스페이스 UUID v3 (Kotlin `nameUUIDFromBytes`와 값이 다르다. 실행마다 runId가 달라 호환이 필요 없다), `index` · `sequence`는 부호 없는 정수라 음수 검사가 없다.
+> (2026-11-02) ADR-0016으로 ADR-0013이 다시 유효하다. Rust 구조(이전 §8.0)는 `a45a07c`에서 볼 수 있다.
 >
 > **(2026-10-27) Superseded by [ADR-0013](../adr/0013-spring-hexagonal-for-simulation.md).** 두 앱은 Spring Boot + 헥사고날(`simulation/<app>/{domain,app}`)로 다시 만들고, 구조·네이밍은 CLAUDE.md "서비스 내부 구조"를 따른다. 아래 §8.1 패키지 트리 · §8.2 레이어 규칙 · §8.3은 Ktor 구현의 기록이다. §8.1의 domain 모델 · 타입 표와 `RunRandom` 난수 규칙은 새 구조의 domain에서 참고한다.
-
-### 8.0 fake-pg 구조 (Rust, 2026-11-01 결정)
-
-```
-simulation/fake-pg/
-├─ domain/src/                     I/O · 시계 · 난수를 직접 부르지 않는다
-│  ├─ error.rs
-│  └─ payment/
-│     ├─ model.rs                  결제 요청 값, approvedAt 마이크로초 절단
-│     ├─ ledger.rs                 EntryType · LedgerEntry · LedgerState::of(기록들)
-│     └─ txn_id.rs                 (밀리초, 80비트 난수) → pg_<ULID>
-└─ app/src/
-   ├─ main.rs · lib.rs · config.rs
-   ├─ application/payment/
-   │  ├─ command.rs                AuthorizePaymentCommand · AuthorizePaymentResult
-   │  └─ handler.rs                §6.1 1~5단계, 재시도 최대 3회
-   └─ infrastructure/
-      ├─ web/payment.rs            POST /v1/payments, DTO, 오류 → HTTP 변환
-      ├─ db/payment_ledger.rs      sqlx 조회 · 추가
-      └─ kafka/                    rdkafka producer, 기동 시 파티션 수 검증
-```
-
-| 위치 | 맡는 일 |
-|---|---|
-| web | 헤더와 본문을 커맨드로 변환, `Idempotency-Key` 형식 검사, 오류를 400 · 422 · 503으로 변환 |
-| handler | 원장 조회 → 판단 → 기록 → 발행 ack → 기록 순서 |
-| domain | 원장 상태 계산, 같은 키 · 다른 본문 판정, `simulatedApprovedAt` 미래 시각 판정, `txnId` 생성 |
-| db | SQL 실행, UNIQUE 위반을 `LedgerError::Duplicate`로 변환 |
-| kafka | envelope 직렬화, key = `userId`, ack 대기 |
-
-- **테스트 코드와 trait를 두지 않는다 (2026-11-01, ADR-0015).** 핸들러는 원장 · 발행 구현을 바로 쓰고, 시계와 난수도 핸들러에서 부른다. domain은 그대로 값으로 받는다.
-- §6.1 흐름은 띄워서 확인한다: 같은 키 재요청은 curl, 발행 실패 후 재시도는 브로커를 내린 뒤 curl, 동시 요청은 curl 병렬 실행. 3회 초과 503은 재현 수단이 없어 코드 리뷰로 본다.
-- `Idempotency-Key`는 36자인지 먼저 본다. `Uuid::parse_str`은 하이픈 없는 32자 · 중괄호 · URN 형식도 받는다.
-- 조회와 추가는 각각 SQL 한 문장이라 풀에 바로 실행하고 트랜잭션을 열지 않는다.
-- `TransactionAuthorizedV1` · `TxnId` · 토픽 상수는 `sim-contracts`에 둔다. `eventId`는 UUID v7이다.
 
 ### 8.1 결정: 헥사고날 대신 MVC식 가벼운 레이어
 FDS 서비스의 헥사고날 + CQRS(포트, UseCase, Command/Result DTO, domain 모듈 분리)는 시뮬레이션 앱에 쓰지 않는다.

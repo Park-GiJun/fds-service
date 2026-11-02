@@ -1,6 +1,6 @@
 # ADR-0015. 시뮬레이션 앱(fake-pg, traffic-bot)을 Rust로 만든다
 
-- 상태: Accepted · 2026-11-01 (사용자 결정)
+- 상태: Superseded by [ADR-0016](0016-back-to-spring-for-simulation.md) · 2026-11-02 (이전: Accepted · 2026-11-01, 사용자 결정)
 - 대체: [ADR-0013](0013-spring-hexagonal-for-simulation.md)의 Spring Boot + 헥사고날 결정과 그 미정 항목. FDS 바깥 경계와 Discord · 슬래시 명령 결정은 유지한다
 - 관련: SIM001, ADR-0007, ADR-0008
 

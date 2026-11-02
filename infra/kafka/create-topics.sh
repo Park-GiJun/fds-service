@@ -35,10 +35,9 @@ TOPICS=(
     "fds.alert-case.labeled.v1 3 dlt"
     "sim.ground-truth.recorded.v1 6 -"
     "sim.run.started.v1 1 -"
-    "fds.platform.bus 1 -"
 )
 # DLT 는 FDS 서비스가 구독하는 토픽에만 만든다 (DefaultErrorHandler → DeadLetterPublishingRecoverer).
-# sim.* 은 quality-report 가 읽기만 하고, bus 는 Spring Cloud Bus 가 쓴다.
+# sim.* 은 quality-report 가 읽기만 한다.
 # DLT 는 원본과 **같은 파티션 수**로 만든다. recoverer 가 원본과 같은 파티션 번호로 보내기 때문이다.
 
 expected=()

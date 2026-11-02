@@ -1,0 +1,6 @@
+spring:
+  application:
+    name: fake-pg
+
+server:
+  port: 19320

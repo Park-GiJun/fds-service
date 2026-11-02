@@ -22,6 +22,7 @@ embeddedPostgres = "2.2.2"
 kotest = "6.2.6"
 mockk = "1.14.11"
 konsist = "0.18.1"
+jda = "6.7.0"
 spotless = "8.10.4"
 ktlint = "1.8.0"
 
@@ -70,6 +71,9 @@ ktor-client-mock = { module = "io.ktor:ktor-client-mock" }
 ktor-serialization-jackson3 = { module = "io.ktor:ktor-serialization-jackson3" }
 kafka-clients = { module = "org.apache.kafka:kafka-clients", version.ref = "kafka" }
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
+
+# ── traffic-bot Discord 제어 (SIM001 §5.5). 음성을 쓰지 않으므로 의존할 때 club.minnced:opus-java 를 제외한다 ──
+jda = { module = "net.dv8tion:JDA", version.ref = "jda" }
 
 # ── 테스트 ──
 kotest-runner-junit5 = { module = "io.kotest:kotest-runner-junit5", version.ref = "kotest" }

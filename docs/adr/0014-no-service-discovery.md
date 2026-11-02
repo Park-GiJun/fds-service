@@ -12,9 +12,9 @@
 
 ## 결정
 - **`platform/discovery-server` 모듈과 모든 `spring-cloud-starter-netflix-eureka-client` 의존성을 없앤다.** 포트 19300은 비워 둔다.
-- **서비스 주소는 설정 키 `fds.services.<svc>.url`로 준다.** 값은 `config-repo/application.yml`(공통)에 한 번만 적는다.
+- **서비스 주소는 설정 키 `fds.services.<svc>.url`로 준다.** (2026-11-02, ADR-0017) 값은 호출하는 앱의 yml에 적는다. 지금은 gateway뿐이다.
   - 배포: compose 서비스 이름(naming §12 `fds-<module>`) + 포트. 예: `fds.services.alert.url: http://fds-alert-service:19312`
-  - 로컬(IDE 실행): `local` 프로필(`config-repo/application-local.yml`)에서 `http://localhost:<port>`로 덮는다
+  - 로컬(IDE 실행): `local` 프로필(`application-local.yml`)에서 `http://localhost:<port>`로 덮는다
 - **gateway 라우트는 `uri: ${fds.services.<svc>.url}`** 로 쓴다. `lb://`는 쓰지 않는다.
 - **서비스 간 조회 클라이언트(ADR-0003)는 `@LoadBalanced` 없이 `WebClient.Builder.baseUrl(fds.services.<svc>.url)`** 로 만든다. `spring-cloud-starter-loadbalancer`는 넣지 않는다. timeout을 명시하는 규칙은 그대로다.
 - 살아 있는지 확인하고 재시작하는 일은 레지스트리가 아니라 compose `healthcheck` + `restart`가 맡는다.
@@ -26,6 +26,6 @@
 
 ## 결과
 - FDS `mem_limit` 초안 합계가 약 4.3GB에서 **약 3.8GB**로 준다. 실측은 S6에서 한다.
-- 레지스트리가 없어서 기동 순서는 Config Server → 나머지만 남는다.
+- 레지스트리가 없어서 기동 순서 의존이 Config Server뿐이다 (2026-11-02 ADR-0017로 그것도 없어졌다).
 - 인스턴스를 늘리면 주소 설정을 바꿔야 한다. 그때는 SimpleDiscoveryClient나 레지스트리를 다시 검토한다 (새 ADR).
 - Eureka 대시보드가 없어진다. 서비스 상태는 actuator `health`와 Pinpoint로 본다.

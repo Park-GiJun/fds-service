@@ -125,7 +125,7 @@ Redis 장애 시 fail-open(평가 생략)하지 않는다. 파티션을 pause하
 
 ### 5.2 룰
 
-모든 임계값은 Config Server(`detection-service.yml`의 `fds.rules.*`)에서 받는다. 버전은 `fds.rules.version`(정수)이고, 임계값을 바꾸는 PR에서 **사람이 올린다**. detection-service는 대장 `rule_set`(§6.2)과 해시를 대조해, 값이 바뀌었는데 버전이 그대로면 그 룰셋을 거부한다 ([ADR-0012](../adr/0012-rule-set-version.md)).
+모든 임계값은 detection-service `application.yml`의 `fds.rules.*`에서 받고, 바꾸려면 재배포한다 ([ADR-0017](../adr/0017-no-config-server.md)). 버전은 `fds.rules.version`(정수)이고, 임계값을 바꾸는 PR에서 **사람이 올린다**. detection-service는 대장 `rule_set`(§6.2)과 해시를 대조해, 값이 바뀌었는데 버전이 그대로면 그 룰셋을 거부한다 ([ADR-0012](../adr/0012-rule-set-version.md)).
 
 **자격(Eligibility)**: `n ≥ N_MIN(10)` 그리고 `spanDays ≥ SPAN_MIN(7)` 이면 *개인 baseline 보유*로 본다.
 

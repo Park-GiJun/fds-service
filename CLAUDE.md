@@ -25,7 +25,7 @@
 컨벤션과 인프라는 sibling 프로젝트 **`../lab-server`** 를 승계한다. 이 파일에 없는 코드 규칙은 lab-server `CLAUDE.md`를 따르되,
 **도메인 지식(게임 규칙, SAGA 흐름)은 가져오지 않는다.**
 
-- Kotlin 2.3 / JDK 25 / Spring Boot 4.1 / Spring Cloud 2025.1 (Config, Gateway. **Eureka는 쓰지 않는다**, ADR-0014)
+- Kotlin 2.3 / JDK 25 / Spring Boot 4.1 / Spring Cloud 2025.1 (Gateway만. **Eureka와 Config Server는 쓰지 않는다**, ADR-0014 · ADR-0017)
 - 웹 계층: **Spring WebFlux**. 코드는 Reactor 체인 대신 **코루틴(`suspend`)** 으로 쓴다
 - 영속성: **Exposed DSL(R2DBC)** + PostgreSQL (홈서버 공유 인스턴스, DB-per-service)
 - 메시징: **`spring-kafka`** (Reactor Kafka 미사용) · 캐시/상태: Redis(**Redisson**, Lua 미사용) + Caffeine(로컬) · APM: Pinpoint
@@ -70,8 +70,8 @@
 - 토픽 이름은 `<context>.<subject>.<event>.v<N>`이고(naming §5) 상수는 `libs/contracts`의 `FdsTopics`에 있다. 계약 없이 리스너부터 만들지 않는다.
 - 메시지 key와 value는 `String`, value는 JSON envelope(`eventId`, `eventType`, `schemaVersion`, `occurredAt`, `producer`, `payload`)다.
   호환 규칙: 필드 추가만 허용한다. 삭제나 의미 변경은 `v{N+1}` 토픽으로 한다 (ADR-0007).
-- **직렬화·acks·idempotence 설정은 `config-repo/application.yml` 한 곳에만 둔다.** 서비스 yml에는 group-id만 둔다.
-  예외: Config Server에 붙지 않는 시뮬레이션 앱(fake-pg, traffic-bot)은 자기 `application.yml`에 두고, JSON은 contracts의 `ContractJson`으로 맞춘다 (ADR-0013).
+- **직렬화·acks·idempotence 설정은 `libs/shared`의 `fds-common.yml` 한 곳에만 둔다** (`spring.config.import`로 읽는다, ADR-0017). 서비스 yml에는 group-id만 둔다.
+  예외: 시뮬레이션 앱(fake-pg, traffic-bot)은 자기 `application.yml`에 두고, JSON은 contracts의 `ContractJson`으로 맞춘다 (ADR-0013).
 - 파티션 키: 사용자 단위 순서가 필요한 토픽은 **`userId`**.
 - **`AckMode.MANUAL`**: 처리가 완전히 끝난 뒤에만 `acknowledge()`를 부른다. auto-commit 금지.
 - 리스너 `concurrency` ≤ 파티션 수. 리스너 안에서 레코드 처리를 **별도 코루틴으로 fire-and-forget 하지 않는다** (순서와 ack가 모두 깨진다).
@@ -104,9 +104,9 @@ DB 접근은 **Exposed DSL 하나**로 한다. 리포지토리 인터페이스, 
 - **금액은 `Long`(KRW 원 단위) + `currency`** 로 다룬다. `Double`/`Float` 금지. 통계(ln, median, MAD)는 계산할 때만 `Double`로 바꾼다.
 - **시각은 UTC `Instant`.** 탐지 윈도우는 처리 시각이 아니라 **이벤트 시각(`approvedAt`)** 기준이다.
 - 도메인이 "현재 시각"이 필요하면 `Clock`을 주입받는다. `Instant.now()`를 도메인에서 직접 부르지 않는다.
-- 룰 임계값은 코드에 상수로 박지 않는다. Config(`fds.rules.*`)에서 받고, 모든 판정에 `ruleSetVersion`을 남긴다.
+- 룰 임계값은 코드에 상수로 박지 않는다. detection `application.yml`의 `fds.rules.*`에서 받고, 모든 판정에 `ruleSetVersion`을 남긴다.
   버전(`fds.rules.version`)은 임계값을 바꾸는 PR에서 사람이 올리고, detection이 `rule_set` 대장과 해시로 대조해 버전 없는 변경을 거부한다 (ADR-0012).
-  레코드 하나는 룰셋 참조를 한 번만 읽어 평가한다 (refresh 도중 버전과 임계값이 섞이지 않게).
+  룰셋은 기동 때 한 번 적용하고, 바꾸려면 재배포한다 (ADR-0017).
 - Redis 키는 `fds:<svc>:<entity>:{<id>}[:<part>]` 형식이다 (`{…}`는 hash tag라 같은 사용자 키가 같은 슬롯에 들어간다). 
 - **Redis는 Redisson으로만 접근한다. Lua 스크립트는 쓰지 않는다** (ADR-0010). 여러 키를 함께 바꿀 때는 `RBatch` + `IN_MEMORY_ATOMIC`을 쓴다. 배치는 롤백되지 않으므로 명령은 전부 멱등이어야 하고, snapshot으로 계산한 값을 인자로 넣지 않는다 (ADR-0011). 사용자 단위 `RLock`은 쓰지 않는다.
 - **Caffeine은 로컬 캐시 전용이다.** 지출 프로필, 멱등 이력, cooldown처럼 정합성이 필요한 상태에는 쓰지 않는다 (룰셋 스냅샷 같은 읽기 위주 데이터에만).
@@ -134,11 +134,10 @@ DB 접근은 **Exposed DSL 하나**로 한다. 리포지토리 인터페이스, 
 fds-service/
 ├─ build-logic/               convention plugins (fds.kotlin · fds.spring-service · fds.domain · fds.ktor-app · fds.testing)
 ├─ gradle/libs.versions.toml  버전은 여기 한 곳에서만 관리
-├─ platform/                  config-server · api-gateway
+├─ platform/                  api-gateway
 ├─ services/<svc>/{domain,app}
 ├─ simulation/                fake-pg · traffic-bot (Spring Boot, {domain,app}) · quality-report (일회성 CLI)
 ├─ libs/                      kernel · shared · contracts
-├─ config-repo/               Config Server 백엔드 (application.yml = 공통, <svc>.yml = 포트/DB/group-id)
 ├─ infra/                     init-databases.sql · db/<svc>/V*.sql · kafka/create-topics.sh · compose.yaml(로컬 개발 + 품질 실행, SIM001 §7.5)
 ├─ deploy/                    docker-compose.yml · .env.example (실제 .env는 미추적)
 ├─ docs/                      설계 정본
@@ -149,7 +148,6 @@ fds-service/
 
 | 모듈 | 포트 | DB | 역할 |
 |---|---|---|---|
-| `config-server` | 19301 | - | 설정 중앙화, 룰 임계값 배포 |
 | `api-gateway` | 19302 | - | 운영자 API 진입점 |
 | `detection-service` | 19310 | `fds_detection` + Redis | 거래 평가, **지출 프로필 소유** |
 | `alert-service` | 19312 | `fds_alert` | 알림 케이스, 중복 억제, 발송(outbox), 운영자 피드백 |
@@ -159,7 +157,7 @@ fds-service/
 | 봇 제어 화면 | - | - | **`lab-server/frontend`에서 개발한다** (2026-11-02). 이 저장소에는 프론트를 두지 않는다 (SIM001 §5.4) |
 
 - **서비스를 쉽게 늘리지 않는다.** N100 홈서버라 JVM 하나가 곧 메모리 예산이다. 새 기능은 먼저 기존 서비스 중 어디에 속하는지 본다.
-- `fake-pg`와 `traffic-bot`은 **FDS 바깥 시스템**이다. Config Server에 붙이지 않는다. FDS 서비스가 이 둘을 HTTP로 호출하지 않는다.
+- `fake-pg`와 `traffic-bot`은 **FDS 바깥 시스템**이다. FDS 서비스가 이 둘을 HTTP로 호출하지 않는다.
 - 패키지 루트는 `com.gijun.fds.<svc>`다.
 
 ## 서비스 내부 구조 (헥사고날 + CQRS, lab-server 승계)
@@ -201,7 +199,7 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 
 - 봇은 **자기가 심은 이상 거래의 정답**을 `sim.ground-truth.recorded.v1`에 발행한다. 시나리오 이름은 F001 §9 표를 따른다.
 - **시뮬레이션 앱도 Spring Boot(WebFlux + 코루틴) + 헥사고날이다** (ADR-0013, ADR-0016). 모듈은 `simulation/<app>/{domain,app}`이고, 패키지 구조·네이밍은 위 "서비스 내부 구조"를 그대로 따른다 (패키지 루트 `com.gijun.fds.fakepg` · `com.gijun.fds.trafficbot`).
-- FDS 바깥 시스템이므로 Config Server에 붙이지 않는다. 설정은 앱의 `application.yml` + env다. `libs/shared` 사용 여부, Kafka 클라이언트(spring-kafka / `kafka-clients`), 봇 HTTP 클라이언트는 **미정**이다. 구현 전에 ADR-0013에 정한다.
+- 설정은 앱의 `application.yml` + env다. `libs/shared` 사용 여부, Kafka 클라이언트(spring-kafka / `kafka-clients`), 봇 HTTP 클라이언트는 **미정**이다. 구현 전에 ADR-0013에 정한다.
 - 봇의 금액 분포는 페르소나별 log-normal이다. 시나리오와 rate는 제어 API로 바꿀 수 있게 한다.
 - **봇 제어의 첫 클라이언트는 Discord이고 봇 제어 화면은 그다음이다** (SIM001 §5.5, 2026-10-27). Discord 어댑터도 명령을 커맨드로 바꿔 UseCase를 부르는 일만 한다. 봇 토큰은 env `DISCORD_BOT_TOKEN`으로만 받고 로그에 남기지 않는다. 어댑터는 traffic-bot의 `infrastructure/adapter/inbound/discord`, 라이브러리는 JDA, 명령은 슬래시 명령이다 (ADR-0013).
 - **봇 입력 경로는 콘솔 · Discord · Slack 셋이다** (`ControlClient`, SIM001 §5.6, 2026-10-30). 명령은 "시나리오 실행"(`run` · `status` · `cancel`)이고, 명령 하나가 따라잡기 후 끝나는 실행 하나다. 동시에 온 요청은 대기열에 쌓이며, 넣기·꺼내기·취소는 핸들러가 원자적으로 한다 (adapter가 판단하지 않는다). 실행 간 오염은 userId에 `runKey`(runId 끝 8자)를 넣어 막는다. FDS 쪽에 실행 표시를 보게 하지 않는다.
@@ -224,7 +222,7 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 - 호스트 IP와 계정명을 저장소에 커밋하지 않는다 (`.env`에만 둔다).
 - **DB URL 환경변수는 서비스별로 따로 둔다** (`DETECTION_DB`, `ALERT_DB` …). 하나로 합치면 조인하고 싶어지고, 그러면 경계가 무너진다.
 - 토픽은 `infra/kafka/create-topics.sh`로 **명시적으로 만든다.** 자동 생성에 기대지 않는다.
-- 시크릿은 환경변수로 통일한다: `.env` / `deploy/.env`(미추적). Config Server `{cipher}`는 쓰지 않는다. fallback 기본값을 두지 않는다. 값이 없으면 부팅 실패가 정상이다. webhook URL을 커밋하지 않는다.
+- 시크릿은 환경변수로 통일한다: `.env` / `deploy/.env`(미추적). fallback 기본값을 두지 않는다. 값이 없으면 부팅 실패가 정상이다. webhook URL을 커밋하지 않는다.
 - 호스트에 노출하는 포트는 gateway뿐이다. 서비스마다 `mem_limit`을 지정한다.
 
 ## 리뷰 체크리스트 (Claude가 리뷰할 때)

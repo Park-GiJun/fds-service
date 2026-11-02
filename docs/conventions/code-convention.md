@@ -132,8 +132,8 @@ trim_trailing_whitespace = false
 
 - 값 주입은 **`@ConfigurationProperties` + `data class`** 로만 한다. `@Value` 금지.
 - 접두어는 `fds.*`다 (`fds.rules.amount`, `fds.db`, `fds.kafka.topics`). 생성자 바인딩, 필수 값에 기본값 없음, 검증은 `init { require }` 또는 `@Validated`.
-- 룰 임계값은 코드 상수로 두지 않는다 (Config Server → `ruleSetVersion`).
-- 서비스 yml에는 포트, DB, group-id만 둔다. 공통 설정은 `config-repo/application.yml`에 둔다.
+- 룰 임계값은 코드 상수로 두지 않는다 (detection `application.yml` → `ruleSetVersion`).
+- 서비스 yml에는 포트, DB, group-id만 둔다. 공통 설정은 `libs/shared`의 `fds-common.yml`에 둔다 (ADR-0017).
 
 ## 9. 테스트 (Kotest + MockK)
 

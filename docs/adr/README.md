@@ -18,5 +18,6 @@
 | [0014](0014-no-service-discovery.md) | 서비스 디스커버리(Eureka) 미사용, 서비스 주소는 고정 URL(`fds.services.<svc>.url`) | Accepted |
 | [0015](0015-rust-for-simulation.md) | 시뮬레이션 앱(fake-pg, traffic-bot)을 Rust로, 동작 설계와 FDS 바깥 경계는 유지 | Superseded by 0016 |
 | [0016](0016-back-to-spring-for-simulation.md) | 시뮬레이션 앱을 다시 Spring Boot + 헥사고날로 (ADR-0013 복귀), `26fbf19` 코드로 복원 | Accepted |
+| [0017](0017-no-config-server.md) | Config Server와 Spring Cloud Bus 미사용, 설정은 앱 yml + env, 공통 설정은 `libs/shared` | Accepted |
 
 템플릿: 맥락 → 결정 → 대안 → 결과(트레이드오프)

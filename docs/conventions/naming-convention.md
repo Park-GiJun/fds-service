@@ -60,7 +60,7 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 
 ### 2.1 패키지
 
-- 루트: `com.gijun.fds.<svc>`. `<svc>`는 `detection`, `alert`, `fakepg`, `trafficbot`, `qualityreport`이고 공유 모듈은 `com.gijun.fds.kernel`, `com.gijun.fds.shared`, `com.gijun.fds.contracts`다. 플랫폼 앱은 모듈 이름에서 하이픈을 뺀다: `com.gijun.fds.configserver`, `apigateway`.
+- 루트: `com.gijun.fds.<svc>`. `<svc>`는 `detection`, `alert`, `fakepg`, `trafficbot`, `qualityreport`이고 공유 모듈은 `com.gijun.fds.kernel`, `com.gijun.fds.shared`, `com.gijun.fds.contracts`다. 플랫폼 앱은 모듈 이름에서 하이픈을 뺀다: `com.gijun.fds.apigateway`.
 - 패키지 경로는 전부 **소문자 한 단어**다. 복합어는 붙여 쓴다(`spendingprofile`, `alertcase`). 애그리거트 디렉터리는 **단수**로 쓴다.
 - 방향 패키지는 **`inbound` / `outbound`** 다 (`in`/`out` 금지 — Kotlin 키워드라 백틱이 필요하다).
 
@@ -176,7 +176,6 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 | `sim.ground-truth.recorded.v1` | sim (FDS 바깥) | traffic-bot | `GroundTruthRecordedV1` |
 | `sim.run.started.v1` | sim (FDS 바깥) | traffic-bot | `RunStartedV1` |
 
-**플랫폼 토픽 (예외)**: Spring Cloud Bus 토픽은 도메인 이벤트가 아니라서 `<event>.v<N>` 형식을 따르지 않는다. 이름은 `fds.platform.bus`로 고정한다 (`spring.cloud.bus.destination`). 기본값 `springCloudBus`는 쓰지 않는다.
 
 - `context`는 **이벤트를 소유한 영역**이다: `payment`(외부 결제사), `fds`(우리), `sim`(시뮬레이터). 서비스 이름을 쓰지 않는다. 서비스를 쪼개거나 합쳐도 토픽 이름이 바뀌지 않게 하려는 것이다.
 - 명령형 토픽(`…command`)은 만들지 않는다. FDS의 토픽은 전부 **이미 일어난 사실**이다.
@@ -211,11 +210,11 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 | 대상 | 규칙 | 예 |
 |---|---|---|
 | 설정 키 | `fds.<area>.<kebab-key>` | `fds.rules.version`, `fds.rules.amount.max-ratio`, `fds.rules.amount.floor-krw`, `fds.kafka.topics.transaction-authorized` |
-| 서비스 주소 | `fds.services.<svc>.url` (`<svc>`는 패키지 이름과 같다). 공통 `config-repo/application.yml`에만 둔다 (ADR-0014) | `fds.services.alert.url: http://fds-alert-service:19312`, 로컬 프로필은 `http://localhost:19312` |
+| 서비스 주소 | `fds.services.<svc>.url` (`<svc>`는 패키지 이름과 같다). 호출하는 앱의 yml에 둔다 (ADR-0014, ADR-0017) | `fds.services.alert.url: http://fds-alert-service:19312`, 로컬 프로필은 `http://localhost:19312` |
 | 단위 | 키 이름에 붙인다 | `cooldown-minutes`, `window-days`, `floor-krw` |
 | 환경변수 | `SCREAMING_SNAKE_CASE` | `DETECTION_DB`, `ALERT_DB`, `KAFKA_BOOTSTRAP_SERVERS`, `REDIS_PASSWORD`, `PINPOINT_COLLECTOR_HOST`, `DB_ADMIN_USER` |
 | 서비스 DB URL | `<SVC>_DB` (`host:port/database`만) | `DETECTION_DB=…:5432/fds_detection` |
-| Config Server 파일 | `config-repo/<spring.application.name>.yml`, 공통은 `application.yml` | `config-repo/detection-service.yml` |
+| 공통 설정 파일 | `libs/shared`의 `fds-common.yml` (ADR-0017) | `spring.config.import: classpath:fds-common.yml` |
 
 ## 9. 관측성
 

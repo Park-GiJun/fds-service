@@ -25,20 +25,20 @@ PostgreSQL, Redis, Kafka, Pinpoint가 홈서버(Intel N100, 32GB)에 이미 올�
 | Kafka | 토픽 접두어는 `payment.*`, `fds.*`, `sim.*`. **RF=1**. 클라이언트는 `spring-kafka` (ADR-0009) |
 | 토픽 생성 | 브로커가 자동 생성을 켜 두었고 기본 파티션이 1이다. 그래서 **앱보다 먼저 `infra/kafka/create-topics.sh`를 실행한다.** 앱 쪽 방어: ① consumer `allow.auto.create.topics=false` ② 기동 시 AdminClient로 필수 토픽의 존재 여부와 **파티션 수**를 검사하고, 다르면 부팅 실패 (아래 리스크 참고) |
 | 포트 대역 | **`193xx`** |
-| 시크릿 | **환경변수로 통일**: `deploy/.env`(미추적) + `.env.example`. Config Server `{cipher}`는 쓰지 않고, `config-repo`에는 `${ENV_NAME}` 자리표시자만 둔다. fallback 기본값을 두지 않는다. 호스트 IP와 계정명도 저장소에 커밋하지 않는다 |
+| 시크릿 | **환경변수로 통일**: `deploy/.env`(미추적) + `.env.example`. yml에는 `${ENV_NAME}` 자리표시자만 둔다. fallback 기본값을 두지 않는다. 호스트 IP와 계정명도 저장소에 커밋하지 않는다 |
 | Pinpoint | agent 버전은 collector와 같은 **3.1.1로 고정**한다. 이미지에 넣고 `-javaagent` + `applicationName`/`agentId`를 env로 준다. collector는 Pinpoint Docker 네트워크 안의 `pinpoint-collector`로 접속한다. 주소는 env `PINPOINT_COLLECTOR_HOST` 하나로 둔다 (기본값 없음) |
 
 ## 포트 배정
 | 서비스 | 포트 | `mem_limit` (초안) |
 |---|---|---|
 | ~~discovery-server (Eureka)~~ | ~~19300~~ 비워 둠 | - (2026-10-29 제거, [ADR-0014](0014-no-service-discovery.md)) |
-| config-server | 19301 | 512m |
+| ~~config-server~~ | ~~19301~~ 비워 둠 | - (2026-11-02 제거, [ADR-0017](0017-no-config-server.md)) |
 | api-gateway | 19302 | 512m |
 | detection-service | 19310 | 1024m |
 | alert-service | 19312 | 768m |
 | fake-pg | 19320 | 512m |
 | traffic-bot | 19322 | 512m |
-| **합계** | | **약 3.8GB** (8GB 예산 이내. Eureka 제거 전 약 4.3GB) |
+| **합계** | | **약 3.3GB** (8GB 예산 이내. Config Server 제거 전 약 3.8GB) |
 
 실측은 스파이크 S6에서 하고, 결과에 따라 이 표를 고친다. JDK 기본값이면 최대 힙은 limit의 25%다.
 

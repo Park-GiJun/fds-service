@@ -23,7 +23,7 @@ allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Agent
 
 - `type`: `feat` / `fix` / `refactor` / `docs` / `chore` / `test` / `ci` 중 변경 성격에 맞는 것.
 - `scope`: 커밋 그룹의 모듈명. 예: `detection-service`, `alert-service`, `fake-pg`, `traffic-bot`,
-  `api-gateway`, `contracts`, `shared`. 모듈이 아닌 그룹은 `config-repo` / `infra` / `deploy` /
+  `api-gateway`, `contracts`, `shared`. 모듈이 아닌 그룹은 `infra` / `deploy` /
   `build` / `docs` / `claude` 등 디렉터리 성격에 맞는 이름.
 - 예: `feat[detection-service] : R-AMT-001 MaxRatio 룰과 프로필 snapshot 조회 포트 추가`
 - **`Co-Authored-By` 줄을 붙이지 않는다.** 커밋 메시지는 위 제목 한 줄로 끝낸다
@@ -45,9 +45,8 @@ allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Agent
 |---|---|
 | `services/<svc>/**` (domain + app 모듈 함께) | `<svc>` |
 | `simulation/<app>/**` | `<app>` (`fake-pg`, `traffic-bot`) |
-| `platform/<app>/**` | `<app>` (`config-server`, `api-gateway`) |
+| `platform/<app>/**` | `<app>` (`api-gateway`) |
 | `libs/<lib>/**` | `<lib>` (`contracts`, `shared`) |
-| `config-repo/<svc>.yml` | 해당 모듈 그룹에 **합류**. 설정만 바뀌었으면 `config-repo` |
 | `infra/db/<svc>/**` | 해당 모듈 그룹에 **합류**. 마이그레이션만이면 `infra` |
 | 루트 `settings.gradle.kts`·`build.gradle.kts`·`gradle/**`·`build-logic/**` | 특정 모듈 신설/변경에 딸린 것이면 합류, 아니면 `build` |
 | `infra/**` 나머지 | `infra` |
@@ -56,7 +55,7 @@ allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Agent
 | `.claude/**` | `claude` |
 | `.gitignore`·`.gitattributes` 등 루트 설정 | `chore` 성격이면 scope `repo` |
 
-- 논리적으로 한 작업인데 위 규칙이 억지로 쪼개는 경우(예: 새 서비스 스캐폴드 = 모듈 + config-repo +
+- 논리적으로 한 작업인데 위 규칙이 억지로 쪼개는 경우(예: 새 서비스 스캐폴드 = 모듈 +
   gateway 라우트 + settings + infra/db)는 **한 그룹으로 묶는 게 우선**이다. 그룹핑의 목적은
   "커밋 하나 = 의미 있는 작업 단위 하나"이지 기계적인 디렉터리 분할이 아니다.
 - **이벤트 계약 변경은 `contracts` 커밋을 먼저** 둔다. 그 계약을 쓰는 서비스 커밋이 뒤따른다.

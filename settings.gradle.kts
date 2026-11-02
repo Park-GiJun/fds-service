@@ -14,7 +14,6 @@ include("libs:kernel")
 include("libs:shared")
 include("libs:contracts")
 
-include("platform:config-server")
 include("platform:api-gateway")
 
 include("services:detection-service:domain", "services:detection-service:app")

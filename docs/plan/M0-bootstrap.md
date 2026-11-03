@@ -213,7 +213,8 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
   - 기동 시 자동 초기화: `init-databases.sql` → `infra/db/<svc>/V*.sql` → `create-topics.sh`. `docker compose down -v` 후 다시 띄우면 깨끗한 상태가 된다 (SIM001 §7.5)
   - 2026-10-18 실제 기동 검증 완료: Postgres 초기화(롤·DB 3개·`V1__payment.sql` 자동 적용), 토픽 9개 생성·파티션 수 검증, 스크립트 재실행해도 성공(멱등). 값은 `infra/.env`(`infra/.env.example` 참고). 로컬 Kafka는 자동 토픽 생성을 끈다
 - [ ] 공용 `Dockerfile`: multi-stage, `ARG MODULE`, BuildKit Gradle 캐시, **Pinpoint agent 3.1.1 포함**(`-javaagent`, `applicationName`/`agentId`/`PINPOINT_COLLECTOR_HOST`는 env)
-  - (2026-11-03) 루트 `Dockerfile` 작성: `ARG MODULE`(Gradle 경로) + `ARG APP`(bootJar 이름), BuildKit Gradle 캐시, 비루트(65534) 실행. **Pinpoint agent는 아직 넣지 않았다**
+  - (2026-11-03) 루트 `Dockerfile` 작성: `ARG MODULE`(Gradle 경로) + `ARG APP`(bootJar 이름), 비루트(65534) 실행. **Pinpoint agent는 아직 넣지 않았다**
+  - (2026-11-03) **BuildKit Gradle 캐시는 뺐다.** 홈서버 `ci-jenkins`의 Docker CLI에 buildx가 없어 classic builder로 빌드되고, `RUN --mount`에서 실패했다 (Jenkins 빌드 #4). 캐시를 쓰려면 Jenkins 이미지에 buildx를 넣어야 한다
 - [ ] `deploy/docker-compose.yml`: `fds-net` + `infra-net`(external) + Pinpoint Docker 네트워크(external), 서비스별 `mem_limit`(ADR-0008 표), 호스트 노출은 gateway만
   - (2026-11-03) traffic-bot만 등록했다 (`fds-net`, 512m, 포트 미노출). `infra-net`·Pinpoint 네트워크는 Kafka·Pinpoint를 쓰는 서비스를 넣을 때 붙인다. lab-server 중계(`TRAFFIC_BOT_URL`)가 봇에 닿을 네트워크는 아직 정하지 않았다 (SIM001 §5.2)
 - [ ] `.env.example`, `deploy/.env.example`: 자격증명 키만 적는다. fallback 기본값을 두지 않는다 (로컬 compose용 `infra/.env.example`은 작성함)

@@ -9,7 +9,7 @@ ADR-0015로 두 앱을 Rust로 옮겨 fake-pg `POST /v1/payments`까지 구현�
 사용자가 포트폴리오 관점에서 Kotlin + Spring Boot 단일 스택으로 가기로 했다. 저장소 스택을 하나로 두면 contracts와 공통 규칙도 그대로 쓸 수 있다.
 
 ## 결정
-- **fake-pg와 traffic-bot은 ADR-0013대로 Spring Boot 4.1(WebFlux) + 코루틴 + 헥사고날로 만든다.** ADR-0013의 미정 항목(`libs/shared` 사용, Kafka 클라이언트, 봇 HTTP 클라이언트)은 그대로 구현 전에 정한다.
+- **fake-pg와 traffic-bot은 ADR-0013대로 Spring Boot 4.1(WebFlux) + 코루틴 + 헥사고날로 만든다.** ADR-0013의 미정 항목(`libs/shared` 사용, Kafka 클라이언트, 봇 HTTP 클라이언트)은 그대로 구현 전에 정한다. (2026-11-03 ADR-0013 "구현 스택"에서 정했다: shared 사용 · spring-kafka · `@HttpExchange`)
 - **코드는 Rust 전환 직전 커밋 `26fbf19`로 복원한다.** traffic-bot은 Discord `/echo`(JDA)와 domain 모델(`Persona` · `PersonaSpecModel` · `RunSpecModel` · `RunStatus` · `EligibilityRule`)까지, fake-pg는 빈 골격이다.
 - **히스토리는 지우지 않는다.** reset이나 force push 없이 앞으로 가는 커밋으로 되돌린다. Rust 코드는 `a45a07c`에서 볼 수 있다.
 - **코드는 다시 사용자가 쓴다.** ADR-0015 이후의 "Rust 코드는 Claude가 작성한다" 예외는 없어졌다.

@@ -14,7 +14,7 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 | §5 | 제어 API, 실행 명세(`sim.run.started.v1`), 시뮬레이션 콘솔(§5.4), 채팅 제어 클라이언트(§5.5), 시나리오 실행과 대기열(§5.6) | **결정됨** (2026-10-18, 콘솔은 2026-10-20, 실시간 트래픽 · 현재 실행 조회 · 실패 처리는 2026-10-26, Discord는 2026-10-27, Slack · 시나리오 실행 · 대기열 · 실행 간 userId 분리는 2026-10-30). §5.6 미결 표가 남아 있다 |
 | §6 | fake-pg 결제 API, 승인–발행 정합성 (장애 주입 없음, §6.2) | **결정됨** (2026-10-18, 2026-10-19 원장식으로 변경, 2026-10-23 장애 주입 제거) |
 | §7 | 품질 리포트 (`simulation/quality-report`), 실행 간 FDS 상태 초기화 | **결정됨** (2026-10-18, 시나리오 실행의 userId 분리는 2026-10-30) |
-| §8 | 시뮬레이션 앱 내부 구조 (헥사고날 대신 가벼운 레이어) | **Superseded** (2026-10-27, ADR-0013: Spring Boot + 헥사고날) |
+| §8 | 시뮬레이션 앱 내부 구조 (헥사고날 대신 가벼운 레이어) | **Superseded** (2026-10-27, ADR-0013: Spring Boot + 헥사고날. 2026-11-03 구현 스택 확정: shared · spring-kafka · `@HttpExchange`) |
 
 ## 2. 시뮬레이션 시계와 콜드스타트
 
@@ -411,6 +411,8 @@ fake-pg는 **결제를 받아 승인하고 이벤트를 정직하게 내보내�
 
 ## 8. 앱 내부 구조 (fake-pg · traffic-bot, 2026-10-21)
 
+> **(2026-11-03) 구현 스택은 ADR-0013 "구현 스택"을 따른다.** 두 앱 모두 `libs/shared`를 쓰고(`fds-common.yml`은 import하지 않는다), Kafka는 spring-kafka, 봇 → fake-pg는 `@HttpExchange`(`suspend`) + timeout 명시 `WebClient`다. 아래에서 이와 다른 Ktor 시절 내용(`kafka-clients` producer, Ktor `MockEngine`, "`libs/shared`를 쓰지 않는다", 포트 인터페이스를 만들지 않는다, DI 프레임워크 없음)은 더 이상 유효하지 않다.
+>
 > (2026-11-02) ADR-0016으로 ADR-0013이 다시 유효하다. Rust 구조(이전 §8.0)는 `a45a07c`에서 볼 수 있다.
 >
 > **(2026-10-27) Superseded by [ADR-0013](../adr/0013-spring-hexagonal-for-simulation.md).** 두 앱은 Spring Boot + 헥사고날(`simulation/<app>/{domain,app}`)로 다시 만들고, 구조·네이밍은 CLAUDE.md "서비스 내부 구조"를 따른다. 아래 §8.1 패키지 트리 · §8.2 레이어 규칙 · §8.3은 Ktor 구현의 기록이다. §8.1의 domain 모델 · 타입 표와 `RunRandom` 난수 규칙은 새 구조의 domain에서 참고한다.

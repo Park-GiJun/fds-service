@@ -84,7 +84,7 @@ lab-server 값을 출발점으로 쓰고, **최신 patch를 확인해서 고정�
 | Exposed | 1.5.1 | 1.5.x | **1.5.1** | core / r2dbc / json / java-time. 1.5 라인 최신 patch. 1.6.0이 나와 있지만 ADR-0006이 1.5.x라 올리려면 ADR부터 고친다 |
 | kotlinx-coroutines | 1.11.0 (BOM override) | Exposed 요구 버전 | **1.11.0** | Boot 4.1.1 BOM은 1.10.2. 루트에서 `kotlin-coroutines.version`을 1.11.0으로 override (Exposed가 1.11.0을 요구) |
 | spring-kafka | Boot BOM | Boot BOM | 4.1.1 (BOM) | 버전을 직접 지정하지 않는다 |
-| kafka-clients (시뮬레이션 앱) | - | Boot BOM과 같게 | **4.2.1** | fake-pg·traffic-bot은 Spring이 아니라 직접 지정. FDS 서비스가 BOM으로 받는 값과 맞춘다. 브로커 4.0.2와 호환 |
+| kafka-clients (시뮬레이션 앱) | - | Boot BOM과 같게 | **4.2.1** | fake-pg·traffic-bot은 Spring이 아니라 직접 지정. FDS 서비스가 BOM으로 받는 값과 맞춘다. 브로커 4.0.2와 호환. (2026-11-03) 두 앱도 spring-kafka를 쓰므로(ADR-0013) 이 줄은 Ktor 시절 기록이다. 버전은 spring-kafka 줄을 따른다 |
 | Jackson 3 (contracts · 시뮬레이션 앱) | Boot BOM | Boot BOM과 같게 | **3.1.5** | `ContractJson`이 쓰는 버전. Spring이 아닌 모듈도 Boot BOM 값과 맞춘다 (최신 3.2.3은 쓰지 않는다) |
 | r2dbc-postgresql (fake-pg) | Boot BOM | Boot BOM과 같게 | **1.1.2.RELEASE** | 서비스는 BOM, fake-pg는 직접 지정 |
 | Ktor | - | 3.x 최신 | **3.6.0** | server + client |
@@ -259,7 +259,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 > **2026-11-02: Rust를 버리고 Kotlin + Spring Boot로 돌아왔다 (ADR-0016, 사용자 결정).** SIM001 §2~§7 동작 설계는 유효하다. Ktor · Rust 구현 기록은 아래에 남긴다.
 
 - [x] (2026-11-02) ADR-0016: Kotlin + Spring Boot로 복귀. `simulation/{fake-pg,traffic-bot}` · JDA · settings를 `26fbf19`로 복원하고 Rust workspace 삭제
-- [ ] ADR-0013 미정 항목 결정: `libs/shared` 사용 여부, Kafka 클라이언트(spring-kafka / `kafka-clients`), 봇 HTTP 클라이언트
+- [x] (2026-11-03) ADR-0013 미정 항목 결정 ("구현 스택"): 두 앱 모두 `libs/shared` 사용(`fds-common.yml` 미import), Kafka는 spring-kafka, 봇 → fake-pg는 `@HttpExchange`(`suspend`) + timeout 명시 `WebClient`. CLAUDE.md · SIM001 §8 · ADR-0016에 반영
 - [ ] fake-pg 재구현 (Spring Boot + 헥사고날, SIM001 §2.4 · §6 동작 설계는 유효)
 - [ ] traffic-bot 재구현 (SIM001 §2~§5). domain 모델과 Discord `/echo`까지 있다. `SimulationClock` · `RunRandom` · `IdempotencyKeys`는 `dcadef0`을 참고해 다시 만든다
 - [ ] 쓰지 않게 된 `fds.ktor-app` 플러그인 · 버전 카탈로그의 Ktor 항목 정리
@@ -307,7 +307,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
   - [x] (2026-11-02) curl로 확인: 같은 키 재요청이면 같은 `txnId`에 발행 1건, 토픽 레코드 1건, envelope가 contracts 스냅샷과 같다, 브로커를 내리면 503 후 복구하고 재시도하면 같은 `txnId`, 같은 키 병렬 요청에도 발행 판정 1건
     - (2026-11-02) 실제 DB · 브로커로 확인. 사용자 `u_smoke_1793551007_{a,b,c,d}` 기록과 레코드 4건이 남았다. 같은 키 재요청은 같은 `txnId`에 재발행 없음, 다른 금액 422, 미래 시각 400 + 기록 없음, 과거 `simulatedApprovedAt`은 마이크로초로 절단. 잘못된 브로커 주소로 503을 낸 뒤 정상 서버로 재시도하면 같은 `txnId`로 발행. 같은 키 병렬 8건은 전부 같은 `txnId`, 원장 2행, 레코드 1건. envelope 키가 스냅샷과 같고 `occurredAt = approvedAt`, 레코드 timestamp는 발행 시각. 파티션 4건이 Java murmur2를 Python으로 옮겨 계산한 값과 일치 (실제 Java 클라이언트로 재본 것은 아니다). UNIQUE 재조회 분기를 실제로 탔는지와 3회 초과 503은 확인하지 못했다
 - (미완) traffic-bot 재구현 (Rust, SIM001 §2~§5). domain 모델과 `/echo`는 이식했다
-  - (미완) 봇 HTTP 클라이언트 결정 (ADR-0015에서 구현할 때 정하기로 했다)
+  - (미완) 봇 HTTP 클라이언트 결정 (ADR-0015에서 구현할 때 정하기로 했다). (2026-11-03) Kotlin 복귀 후 ADR-0013에서 `@HttpExchange`로 정했다
   - (미완) 다음 순서로 만든다: 제어 API(§5.1) → 거래 생성 → 정답 · 실행 명세 발행(§5.3)
 - [x] (2026-11-01) `RunStartedV1` · `Scenario`를 Kotlin 스냅샷과 비교하는 테스트 (`simulation/contracts/tests/snapshots.rs`, ADR-0015)
 - [x] (2026-11-02) `TransactionAuthorizedV1`을 `sim-contracts`에 정의하고 스냅샷과 비교 (ADR-0015)

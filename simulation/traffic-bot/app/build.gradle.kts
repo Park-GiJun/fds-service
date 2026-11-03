@@ -5,6 +5,7 @@ plugins {
 dependencies {
     implementation(project(":simulation:traffic-bot:domain"))
     implementation(project(":libs:contracts"))
+    implementation(project(":libs:shared"))
 
     implementation("org.springframework.boot:spring-boot-starter-webflux")
     implementation("tools.jackson.module:jackson-module-kotlin")

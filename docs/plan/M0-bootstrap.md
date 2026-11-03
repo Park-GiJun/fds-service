@@ -213,8 +213,11 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
   - 기동 시 자동 초기화: `init-databases.sql` → `infra/db/<svc>/V*.sql` → `create-topics.sh`. `docker compose down -v` 후 다시 띄우면 깨끗한 상태가 된다 (SIM001 §7.5)
   - 2026-10-18 실제 기동 검증 완료: Postgres 초기화(롤·DB 3개·`V1__payment.sql` 자동 적용), 토픽 9개 생성·파티션 수 검증, 스크립트 재실행해도 성공(멱등). 값은 `infra/.env`(`infra/.env.example` 참고). 로컬 Kafka는 자동 토픽 생성을 끈다
 - [ ] 공용 `Dockerfile`: multi-stage, `ARG MODULE`, BuildKit Gradle 캐시, **Pinpoint agent 3.1.1 포함**(`-javaagent`, `applicationName`/`agentId`/`PINPOINT_COLLECTOR_HOST`는 env)
+  - (2026-11-03) 루트 `Dockerfile` 작성: `ARG MODULE`(Gradle 경로) + `ARG APP`(bootJar 이름), BuildKit Gradle 캐시, 비루트(65534) 실행. **Pinpoint agent는 아직 넣지 않았다**
 - [ ] `deploy/docker-compose.yml`: `fds-net` + `infra-net`(external) + Pinpoint Docker 네트워크(external), 서비스별 `mem_limit`(ADR-0008 표), 호스트 노출은 gateway만
+  - (2026-11-03) traffic-bot만 등록했다 (`fds-net`, 512m, 포트 미노출). `infra-net`·Pinpoint 네트워크는 Kafka·Pinpoint를 쓰는 서비스를 넣을 때 붙인다. lab-server 중계(`TRAFFIC_BOT_URL`)가 봇에 닿을 네트워크는 아직 정하지 않았다 (SIM001 §5.2)
 - [ ] `.env.example`, `deploy/.env.example`: 자격증명 키만 적는다. fallback 기본값을 두지 않는다 (로컬 compose용 `infra/.env.example`은 작성함)
+  - (2026-11-03) `deploy/.env.example`에 traffic-bot 키(`DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`)를 적었다
 
 ## 8. 스파이크 결과 기록
 
@@ -272,7 +275,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [ ] 봇 제어 공개 경로 결정: SSH 터널 유지 / 중계 + 관리자 전용 + rate 상한 / 로그인만 (SIM001 §5.2)
 - [x] (2026-11-02) 홈서버 토픽 재생성: 2026-11-01 Kafka 업그레이드로 토픽 · 메시지 · 오프셋이 전부 삭제됐다. Jenkins 잡 `fds-service`를 실행하면 `create-topics.sh`의 9개를 만든다
 - [x] (2026-11-02) Jenkins 잡 활성화: `Jenkinsfile`을 push하고 Jenkins에서 설정을 다시 읽는다.
-- [ ] Jenkins 잡에 빌드 · 배포 단계 추가 (Dockerfile과 compose를 만들 때)
+- [x] (2026-11-03) Jenkins 잡에 빌드 · 배포 단계 추가: `Deploy` 단계가 Secret file `fds-service-env`를 `--env-file`로 넘겨 `docker compose build` · `up -d`를 한다. 파라미터 `SERVICE`(all · traffic-bot)
 - [x] (2026-11-02) Config Server · Bus 제거 (ADR-0017): 모듈 · 의존성 · `create-topics.sh`의 `fds.platform.bus` 삭제
 - [ ] 홈서버 브로커의 `fds.platform.bus` 토픽 삭제
 - [ ] 로컬 `infra/compose.yaml`의 Kafka 이미지 4.0.2를 홈서버 4.4.0과 맞출지 확인

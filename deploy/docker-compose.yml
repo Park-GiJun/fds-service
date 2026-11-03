@@ -1,0 +1,27 @@
+# fds-service 홈서버 배포. Jenkins 잡 fds-service 가 build · up 한다 (Jenkinsfile).
+#
+# 실행: docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+# 시크릿은 env 로만 받는다. fallback 기본값을 두지 않는다 (값이 없으면 compose 가 멈춘다, ADR-0008).
+# 호스트에 포트를 여는 것은 gateway 뿐이다. traffic-bot 은 인증이 없으므로 포트를 열지 않는다 (SIM001 §5.4).
+name: fds
+
+services:
+  traffic-bot:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        MODULE: simulation:traffic-bot:app
+        APP: traffic-bot
+    image: fds-traffic-bot
+    container_name: fds-traffic-bot
+    restart: unless-stopped
+    mem_limit: 512m
+    networks: [fds-net]
+    environment:
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:?DISCORD_BOT_TOKEN 이 필요하다}
+      DISCORD_GUILD_ID: ${DISCORD_GUILD_ID:?DISCORD_GUILD_ID 가 필요하다}
+
+networks:
+  fds-net:
+    name: fds-net

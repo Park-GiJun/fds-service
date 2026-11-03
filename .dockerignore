@@ -1,0 +1,16 @@
+.git
+.gradle
+.kotlin
+.idea
+.claude
+**/build
+simulation/target
+.env
+deploy/.env
+*.env.local
+*.stackdump
+history
+docs
+postman
+logs
+*.log

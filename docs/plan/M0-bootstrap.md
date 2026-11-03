@@ -272,6 +272,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [ ] 3. Discord로 시나리오 실행(`/sim run <시나리오>`) → 봇이 거래열을 fake-pg에 보내고 따라잡기 후 끝난다. 실행 중 두 번째 요청은 대기열에 쌓인다 (SIM001 §5.6)
 - [ ] 4. 이상 거래 → detection 평가 → `fds.alert.raised.v1` → alert-service 알림 수신. detection · alert 구현이 먼저 있어야 하고, 알림 adapter(Discord 등)는 F001 미결 #1에서 정한다
 - [ ] traffic-bot web 서버(19322): `POST /api/sim/echo` · `GET /api/sim/runs/current` (SIM001 §5.1)
+  - (2026-11-03) `POST /api/sim/echo` 완료: `inbound/web/echo/EchoWebAdapter`가 Discord `/echo`와 같은 `EchoMessageUseCase`를 부른다. traffic-bot이 `libs/shared`에 의존하기 시작했다(ADR-0013). `GET /api/sim/runs/current`는 실행 구현과 함께 만든다
 - [x] (2026-11-02) `lab-server`에 FDS 탭과 dashboard 중계 추가 (저쪽 커밋 `1a2f76b` · `719b08f` · `e4acf6d`, SIM001 §5.2 · §5.4). 공개 경로로 켤지는 미결정이다
 - [ ] 봇 제어 공개 경로 결정: SSH 터널 유지 / 중계 + 관리자 전용 + rate 상한 / 로그인만 (SIM001 §5.2)
 - [x] (2026-11-02) 홈서버 토픽 재생성: 2026-11-01 Kafka 업그레이드로 토픽 · 메시지 · 오프셋이 전부 삭제됐다. Jenkins 잡 `fds-service`를 실행하면 `create-topics.sh`의 9개를 만든다

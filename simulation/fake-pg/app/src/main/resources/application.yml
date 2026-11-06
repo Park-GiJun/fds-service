@@ -1,6 +1,22 @@
 spring:
   application:
     name: fake-pg
+  reactor:
+    context-propagation: auto
 
 server:
   port: 19320
+
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACING_ENDPOINT}
+  otlp:
+    metrics:
+      export:
+        enabled: false

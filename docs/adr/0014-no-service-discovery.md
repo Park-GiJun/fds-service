@@ -28,4 +28,4 @@
 - FDS `mem_limit` 초안 합계가 약 4.3GB에서 **약 3.8GB**로 준다. 실측은 S6에서 한다.
 - 레지스트리가 없어서 기동 순서 의존이 Config Server뿐이다 (2026-11-02 ADR-0017로 그것도 없어졌다).
 - 인스턴스를 늘리면 주소 설정을 바꿔야 한다. 그때는 SimpleDiscoveryClient나 레지스트리를 다시 검토한다 (새 ADR).
-- Eureka 대시보드가 없어진다. 서비스 상태는 actuator `health`와 Pinpoint로 본다.
+- Eureka 대시보드가 없어진다. 서비스 상태는 actuator `health`와 Grafana(Loki · Tempo, ADR-0018)로 본다.

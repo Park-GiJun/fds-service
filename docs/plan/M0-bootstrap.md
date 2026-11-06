@@ -11,7 +11,7 @@
 
 - [ ] `./gradlew build`가 전체 모듈에서 통과한다 (빈 모듈 포함, Konsist 테스트 포함).
 - [ ] 홈서버에서 `api-gateway`, `hello-service`(스파이크용)가 떠 있고, gateway가 고정 URL(`fds.services.<svc>.url`)로 hello-service에 라우팅한다. (2026-10-29) Eureka는 ADR-0014로, (2026-11-02) Config Server는 ADR-0017로 없앴다.
-- [ ] Pinpoint UI에서 `gateway → hello-service` HTTP trace와 `producer → consumer` Kafka trace가 보인다 (또는 ADR-0001을 개정했다).
+- [ ] Grafana(Tempo)에서 HTTP trace(`traffic-bot → fake-pg`, gateway가 생기면 `gateway → hello-service`)와 `producer → consumer` Kafka trace가 보이고, Loki에서 같은 `traceId`로 로그가 묶인다. (2026-11-07) Pinpoint는 ADR-0018로 없앴다. Tempo · Alloy OTLP는 lab-server 선행 작업이다
 - [ ] §6 스파이크 S1~S7의 결과가 이 문서 §8에 기록되어 있고, 영향받는 ADR이 갱신되어 있다.
 - [x] 스파이크용 코드(`hello-service` 등)는 삭제했거나 `spike/`로 격리해서 M1 코드와 섞이지 않는다. (2026-10-27) S3 스파이크 모듈 `spike/kafka-listener`를 지웠다. 결과는 §8과 ADR-0009에 남아 있고 코드는 git 히스토리에 있다
 - [x] **fake-pg (§10)**: curl 결제 요청 → `payment.transaction.authorized.v1`에 이벤트가 쌓이고, 같은 `Idempotency-Key`로 다시 보내면 같은 `txnId`가 돌아온다. 이벤트 JSON이 contracts 스냅샷과 같다.
@@ -32,7 +32,7 @@ flowchart LR
   D --> S2["S2 Exposed"]
   D --> S3["S3 spring-kafka"]
   D --> S7["S7 Redisson"]
-  F --> S1["S1 Pinpoint"]
+  F --> S1["S1 Tracing(OTel)"]
   S1 --> S5["S5 Kafka trace"]
   S3 --> S5
   F --> G2["7b 배포 (Dockerfile · deploy)"]
@@ -68,7 +68,7 @@ flowchart LR
 | 0-5 | 가용 약 17GB, FDS 예산 최대 약 8GB | ✅ `mem_limit` 초안 합계 약 4.3GB (ADR-0008) |
 | 0-6 | 193xx 전부 비어 있음 | ✅ |
 
-후속 결정 (확정): ① 기존 `fds_transaction`·`fds_alert` 삭제 후 새로 생성 ② Pinpoint는 Docker 네트워크로 `pinpoint-collector`에 연결 ③ 앱 전용 롤 `fds_app` 신규 생성. ADR-0008 "Phase 0 후속 결정" 참고.
+후속 결정 (확정): ① 기존 `fds_transaction`·`fds_alert` 삭제 후 새로 생성 ② Pinpoint는 Docker 네트워크로 `pinpoint-collector`에 연결 (2026-11-07 ADR-0018로 대체) ③ 앱 전용 롤 `fds_app` 신규 생성. ADR-0008 "Phase 0 후속 결정" 참고.
 
 ## 1. 버전 확정 → `gradle/libs.versions.toml`
 
@@ -98,7 +98,7 @@ lab-server 값을 출발점으로 쓰고, **최신 patch를 확인해서 고정�
 | Spotless (Gradle plugin) | - | 최신 | **8.10.4** | |
 | ktlint | - | 최신 | **1.8.0** | Spotless에서 지정 |
 | kotlin-logging | - | 최신 | **8.0.4** | `io.github.oshai:kotlin-logging-jvm` |
-| Pinpoint agent | - | collector와 같은 버전 | **3.1.1** | collector 3.1.1 (ADR-0008) |
+| ~~Pinpoint agent~~ | - | - | ~~3.1.1~~ | (2026-11-07) 쓰지 않는다 (ADR-0018). tracing 의존성은 Boot 4.1 BOM에서 고른다 |
 | JDA (traffic-bot) | - | 최신 | **6.7.0** | (2026-10-27) Discord 제어 클라이언트 (SIM001 §5.5). 2026-09-20 릴리스. 음성 미사용이라 `club.minnced:opus-java`를 제외한다 |
 
 > 조사일 2026-10-18. 출처: Maven Central 메타데이터, `spring-boot-dependencies:4.1.1` BOM, start.spring.io 호환표, Kotlin 공식 KGP–Gradle 호환표.
@@ -185,11 +185,11 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 
 | # | 검증 | 통과 기준 | 실패 시 |
 |---|---|---|---|
-| **S1** | Pinpoint agent + JDK 25 + WebFlux + coroutine | hello-service의 `suspend` 핸들러 요청이 Pinpoint call stack에 끊김 없이 보인다 | ADR-0001: JDK 21로 내리거나 Micrometer Tracing으로 간다 |
+| **S1** | (2026-11-07 개정, ADR-0018) Micrometer Tracing(OTel) + WebFlux + coroutine | ① `suspend` 핸들러 → `WebClient` 호출이 한 trace로 이어진다(`/carry`에서 두 앱 traceId가 같다) ② `runBlocking(MDCContext())` 경계 안 로그에 `traceId`가 찍힌다 ③ Discord 입구에서 연 observation이 이어진다 | 끊기는 구간을 기록하고 `txnId` MDC로 잇는다 (overview §7) |
 | **S2** | Exposed 1.5 R2DBC + Boot 4.1 + coroutines override | ① 표 왕복 테스트 통과 ② 이벤트 루프에서 첫 쿼리 시 블로킹 경고가 없다 (BlockHound 또는 로그) ③ 트랜잭션 블록 예외 시 1회만 실행된다 | ADR-0006 재검토 |
 | **S3** | spring-kafka **`suspend` 리스너** + MANUAL ack | ① 2파티션 × 키 100개 × 각 50건 → **키별 순서 100% 유지** ② 처리 중 프로세스를 kill하면 미ack 레코드만 재수신 ③ `asyncAcks` 동작 확인 | 리스너 안 `runBlocking` 경계 방식으로 전환 (ADR-0009에 기록) |
 | ~~S4~~ | 2026-11-02 삭제 (ADR-0017) | - | - |
-| **S5** | Kafka trace 전파 | producer와 consumer가 Pinpoint에서 한 trace로 이어진다 | `txnId` MDC 상관관계 로그만으로 운영 (overview §7) |
+| **S5** | Kafka trace 전파 | producer와 consumer가 Tempo에서 한 trace로 이어진다 (spring-kafka observation, `traceparent` 레코드 헤더) | `txnId` MDC 상관관계 로그만으로 운영 (overview §7) |
 | **S6** | N100 메모리 실측 | gateway + hello-service 기동 후 RSS 측정, `mem_limit` 초안 확정 | ADR-0008 리스크 대응 (Gateway를 M3로 미루는 등) |
 | **S7** | Redisson + Boot 4.1 + 코루틴 | ① `RBatch(IN_MEMORY_ATOMIC)`: EXEC 전 연결이 끊기면 아무것도 반영되지 않는다 / 명령 하나가 오류를 내면 나머지가 어떻게 되는지 기록 / 같은 배치를 두 번 보내도 결과가 같다 / `removeRangeByRank(0, -501)`이 500개 이하에서 아무것도 지우지 않는다 (ADR-0011) ② async API를 `await()`로 써도 이벤트 루프 블로킹 경고가 없다 ③ 사용자 1만 명 프로필 갱신 p99 측정 | ADR-0010 재검토 (예: 키 하나에 직렬화한 프로필을 `RBucket`으로 통째로 저장) |
 
@@ -212,11 +212,11 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [x] `infra/compose.yaml`: 로컬 개발 + **품질 실행 환경** (Postgres/Redis/Kafka). 운영 인프라를 띄우는 용도가 아니다
   - 기동 시 자동 초기화: `init-databases.sql` → `infra/db/<svc>/V*.sql` → `create-topics.sh`. `docker compose down -v` 후 다시 띄우면 깨끗한 상태가 된다 (SIM001 §7.5)
   - 2026-10-18 실제 기동 검증 완료: Postgres 초기화(롤·DB 3개·`V1__payment.sql` 자동 적용), 토픽 9개 생성·파티션 수 검증, 스크립트 재실행해도 성공(멱등). 값은 `infra/.env`(`infra/.env.example` 참고). 로컬 Kafka는 자동 토픽 생성을 끈다
-- [ ] 공용 `Dockerfile`: multi-stage, `ARG MODULE`, BuildKit Gradle 캐시, **Pinpoint agent 3.1.1 포함**(`-javaagent`, `applicationName`/`agentId`/`PINPOINT_COLLECTOR_HOST`는 env)
+- [ ] 공용 `Dockerfile`: multi-stage, `ARG MODULE`, BuildKit Gradle 캐시. (2026-11-07) Pinpoint agent는 넣지 않는다 (ADR-0018)
   - (2026-11-03) 루트 `Dockerfile` 작성: `ARG MODULE`(Gradle 경로) + `ARG APP`(bootJar 이름), 비루트(65534) 실행. **Pinpoint agent는 아직 넣지 않았다**
   - (2026-11-03) **BuildKit Gradle 캐시는 뺐다.** 홈서버 `ci-jenkins`의 Docker CLI에 buildx가 없어 classic builder로 빌드되고, `RUN --mount`에서 실패했다 (Jenkins 빌드 #4). 캐시를 쓰려면 Jenkins 이미지에 buildx를 넣어야 한다
-- [ ] `deploy/docker-compose.yml`: `fds-net` + `infra-net`(external) + Pinpoint Docker 네트워크(external), 서비스별 `mem_limit`(ADR-0008 표), 호스트 노출은 gateway만
-  - (2026-11-03) traffic-bot만 등록했다 (`fds-net`, 512m, 포트 미노출). `infra-net`·Pinpoint 네트워크는 Kafka·Pinpoint를 쓰는 서비스를 넣을 때 붙인다. lab-server 중계(`TRAFFIC_BOT_URL`)가 봇에 닿을 네트워크는 아직 정하지 않았다 (SIM001 §5.2)
+- [ ] `deploy/docker-compose.yml`: `fds-net` + `infra-net`(external) + `lab-otlp`(external, trace를 보내는 서비스만, ADR-0018), 서비스별 `mem_limit`(ADR-0008 표), 호스트 노출은 gateway만
+  - (2026-11-03) traffic-bot만 등록했다 (`fds-net`, 512m, 포트 미노출). `infra-net`은 Kafka를 쓰는 서비스를 넣을 때 붙인다. (2026-11-07) Pinpoint 네트워크는 없앴다. lab-server 중계(`TRAFFIC_BOT_URL`)가 봇에 닿을 네트워크는 아직 정하지 않았다 (SIM001 §5.2)
 - [ ] `.env.example`, `deploy/.env.example`: 자격증명 키만 적는다. fallback 기본값을 두지 않는다 (로컬 compose용 `infra/.env.example`은 작성함)
   - (2026-11-03) `deploy/.env.example`에 traffic-bot 키(`DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`)를 적었다
 
@@ -246,7 +246,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 
 ## 10. fake-pg (M1에서 앞당김)
 
-설계 정본은 [SIM001 §2.4 · §6](../design/SIM001-traffic-simulation.md). 바깥 시스템이므로 **`libs/contracts`에만 의존하고 `libs/shared`는 쓰지 않는다** (ADR-0002).
+설계 정본은 [SIM001 §2.4 · §6](../design/SIM001-traffic-simulation.md). 바깥 시스템이다. (2026-11-03) 두 앱 모두 `libs/shared`를 쓰고 `fds-common.yml`은 import하지 않는다 (ADR-0013 "구현 스택"). 이전 문구 "`libs/contracts`에만 의존하고 `libs/shared`는 쓰지 않는다"(ADR-0002)는 더 이상 유효하지 않다.
 
 > 2026-10-19: 결제 기록을 상태 UPDATE(`payment`)에서 **원장(append-only, `payment_ledger`)** 으로 바꾸고 fake-pg를 처음부터 다시 만든다 (SIM001 §6.1). 이전 구현(9d12baa)에서 확인한 사실(Spring 없는 Exposed R2DBC 동작, `javaUUID()`)은 유효하다.
 >
@@ -268,6 +268,11 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [x] 0. (2026-10-27) Discord 어댑터 위치 · 라이브러리 · 명령 형식 결정: traffic-bot `inbound/discord`, JDA, 슬래시 명령 (ADR-0013, SIM001 §5.5)
 - [x] (2026-10-30) 입력 경로(콘솔 · Discord · Slack) · 시나리오 실행(`run` · `status` · `cancel`) · 대기열 · 실행 간 userId 분리(`u_<runKey>_<6자리>`) 결정 (SIM001 §5.5 · §5.6 · §7.5, naming §1 · §10). 남은 결정은 SIM001 §5.6 미결 표
 - [x] 1. (2026-11-01) Discord 명령 → traffic-bot이 받아 로그를 찍는다. 연결 확인용 `/echo`로 확인 (SIM001 §5.5).
+- [ ] 1.5. (2026-11-07) Discord `/carry <message>` → traffic-bot → fake-pg `POST /v1/echo` → `traffic-bot : <시각>` · `fake-pg : <시각>`을 붙여 돌려받는다 (SIM001 §5.5 · §6.3). 봇의 `@HttpExchange` 클라이언트 · `sim.fake-pg.*` 설정과 fake-pg의 첫 web 계층을 여기서 만든다
+  - [x] fake-pg: `libs/shared` 의존 추가, `POST /v1/echo` web adapter + handler(`Clock` 주입). (2026-11-07) `EchoWebAdapterTracingTest`: `traceparent`로 받은 traceId가 응답에 그대로 실린다
+  - [x] traffic-bot: outbound client 포트 · `@HttpExchange` 어댑터 · timeout 명시 `WebClient`(Boot 관리 `WebClient.Builder`라야 `traceparent`가 붙는다), `/carry` Discord 어댑터(observation을 연다), `DiscordConfig`에서 명령 한 번에 등록. (2026-11-07) `CarryDiscordAdapterTracingTest`: 봇이 연 trace의 traceId가 fake-pg로 간 `traceparent`와 같고 fake-pg가 돌려준 값과도 같다. fake-pg 호출이 실패하면 실패 메시지로 답한다
+  - [x] 두 앱: Micrometer Tracing(OTel bridge) 의존성, stdout JSON 로그, `OTLP_TRACING_ENDPOINT`. 응답의 두 `traceId`가 같으면 전파 확인 (S1 ①). (2026-11-07) Boot 4.1 `spring-boot-starter-opentelemetry`, 키 `management.opentelemetry.tracing.export.otlp.endpoint`, OTLP 메트릭 내보내기는 끈다. JSON 로그는 배포 env `LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash`(로컬 실행은 일반 로그)
+  - [ ] 배포: `deploy/docker-compose.yml`에 fake-pg 등록(`fds-net`), 봇 env `FAKEPG_BASE_URL`, 두 앱에 `lab-otlp`(external) · `OTLP_TRACING_ENDPOINT=http://lab-alloy:4318/v1/traces`, `deploy/.env.example` 키 추가
 - [ ] 2. traffic-bot → fake-pg 승인 1건 (`Idempotency-Key`, 발행 ack 후 200, 토픽에 레코드 1건)
 - [ ] 3. Discord로 시나리오 실행(`/sim run <시나리오>`) → 봇이 거래열을 fake-pg에 보내고 따라잡기 후 끝난다. 실행 중 두 번째 요청은 대기열에 쌓인다 (SIM001 §5.6)
 - [ ] 4. 이상 거래 → detection 평가 → `fds.alert.raised.v1` → alert-service 알림 수신. detection · alert 구현이 먼저 있어야 하고, 알림 adapter(Discord 등)는 F001 미결 #1에서 정한다
@@ -280,6 +285,8 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [x] (2026-11-03) Jenkins 잡에 빌드 · 배포 단계 추가: `Deploy` 단계가 Secret file `fds-service-env`를 `--env-file`로 넘겨 `docker compose build` · `up -d`를 한다. 파라미터 `SERVICE`(all · traffic-bot)
 - [x] (2026-11-02) Config Server · Bus 제거 (ADR-0017): 모듈 · 의존성 · `create-topics.sh`의 `fds.platform.bus` 삭제
 - [ ] 홈서버 브로커의 `fds.platform.bus` 토픽 삭제
+- [x] (2026-11-07, lab-server 작업) Tempo 추가 · Grafana 데이터소스(Loki `traceId` → Tempo 링크) · Alloy OTLP 수신 → Tempo, fds 컨테이너가 OTLP에 닿는 네트워크 결정 (ADR-0018 선행 작업)
+  - (2026-11-07) lab-server에 작성하고 홈서버 격리 네트워크에서 span 1건 왕복 확인. 네트워크는 `lab-otlp`(external), 주소 `http://lab-alloy:4318/v1/traces`. lab-server `47c4280` · `3b61d67` · `1912b33`(Grafana `trace` 대시보드), Jenkins `lab-server` #43 배포. 배포 후 `lab-otlp`로 span 1건 → Alloy 200 → Tempo 200, Grafana Tempo 데이터소스 health OK, Grafana 경유 trace 조회 200
 - [ ] 로컬 `infra/compose.yaml`의 Kafka 이미지 4.0.2를 홈서버 4.4.0과 맞출지 확인
 - [ ] FDS 메모리 예산 재계산: 가용 메모리가 17.4GB에서 약 14GB로 줄었다 (ADR-0008)
 - [ ] 봇 제어 API 구현과 필드 이름 확정 (SIM001 §5.1 표)
@@ -338,7 +345,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - (미완) 로컬 compose에서 curl로 확인 + 봇 종단 실행 (로컬 볼륨은 2026-10-20에 `down -v`로 초기화했고 `payment_ledger`가 적용돼 있다)
 - [x] 홈서버에서 확인 (DoD): 2026-10-22 `create-topics.sh` 실행 완료, `fds_fakepg`에 `V1__payment_ledger.sql` 적용 완료 (`SET ROLE fds_app`으로 적용해 소유자 `fds_app`)
   - (2026-10-25) 로컬에서 홈서버 DB·브로커에 붙인 fake-pg 로 curl: 첫 요청 200(`pg_<ULID>` 발급), 같은 키 재요청은 같은 `txnId`·`approvedAt`으로 200(재발행 없음), 같은 키·다른 금액 422, 키 없음 400. 토픽에는 key = `userId`, CreateTime(발행 시각) 레코드 **1건**, envelope 필드 구성은 contracts 스냅샷과 같고 `occurredAt = approvedAt`. 원장은 `AUTHORIZED`·`PUBLISHED` 두 줄. 테스트 사용자 `u_smoke_000001`(시뮬레이션 사용자와 겹치지 않는 이름)로 남겼다
-- (미완) traffic-bot(SIM001 §2~§5). M1 범위지만 fake-pg와 함께 앞당길 수 있다. (2026-10-23) fake-pg 장애 주입 API는 설계에서 지웠다 (SIM001 §6.2) Pinpoint agent는 M1에서 붙인다
+- (미완) traffic-bot(SIM001 §2~§5). M1 범위지만 fake-pg와 함께 앞당길 수 있다. (2026-10-23) fake-pg 장애 주입 API는 설계에서 지웠다 (SIM001 §6.2) Pinpoint agent는 M1에서 붙인다 (2026-11-07 ADR-0018로 없앰)
   - traffic-bot은 지금 `main()`에서 `Idempotency-Key`를 붙여 fake-pg에 한 번 요청하고 끝난다 (2026-10-20). 제어 API(SIM001 §5.1)를 만들려면 Ktor 서버로 바꿔야 한다
   - [x] (2026-10-26) 패키지 구조를 SIM001 §8.1에 확정하고, 새 용어 `RunStatus` · `Injection` · `InjectionPlan` · `ApprovalHistory`를 naming §1에 추가했다
   - [x] (2026-10-26) Ktor 서버로 전환: `EngineMain` + `module()` → `trafficBot(fakePgEngine)`, HOCON `application.conf`(포트 19322, `sim.fake-pg.base-url = ${FAKEPG_BASE_URL}`, `request-timeout-ms = 15000` > fake-pg `delivery-timeout-ms`). 1회 호출 스파이크는 지웠다

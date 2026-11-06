@@ -212,7 +212,7 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 | 설정 키 | `fds.<area>.<kebab-key>` | `fds.rules.version`, `fds.rules.amount.max-ratio`, `fds.rules.amount.floor-krw`, `fds.kafka.topics.transaction-authorized` |
 | 서비스 주소 | `fds.services.<svc>.url` (`<svc>`는 패키지 이름과 같다). 호출하는 앱의 yml에 둔다 (ADR-0014, ADR-0017) | `fds.services.alert.url: http://fds-alert-service:19312`, 로컬 프로필은 `http://localhost:19312` |
 | 단위 | 키 이름에 붙인다 | `cooldown-minutes`, `window-days`, `floor-krw` |
-| 환경변수 | `SCREAMING_SNAKE_CASE` | `DETECTION_DB`, `ALERT_DB`, `KAFKA_BOOTSTRAP_SERVERS`, `REDIS_PASSWORD`, `PINPOINT_COLLECTOR_HOST`, `DB_ADMIN_USER` |
+| 환경변수 | `SCREAMING_SNAKE_CASE` | `DETECTION_DB`, `ALERT_DB`, `KAFKA_BOOTSTRAP_SERVERS`, `REDIS_PASSWORD`, `OTLP_TRACING_ENDPOINT`, `DB_ADMIN_USER` |
 | 서비스 DB URL | `<SVC>_DB` (`host:port/database`만) | `DETECTION_DB=…:5432/fds_detection` |
 | 공통 설정 파일 | `libs/shared`의 `fds-common.yml` (ADR-0017) | `spring.config.import: classpath:fds-common.yml` |
 
@@ -224,8 +224,8 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 | metric 태그 | snake_case 키, 값 개수가 유한한 것만 | `rule_id=R-AMT-001`, `severity=HIGH`, `result=failure`, `channel=slack` |
 | 금지 태그 | `userId`, `txnId`처럼 값 개수가 끝없는 것 | |
 | MDC 키 | camelCase, 용어집 식별자 | `txnId`, `userId`, `eventId`, `alertId`, `caseId`, `idempotencyKey`(fake-pg, `Idempotency-Key` 헤더) |
-| Pinpoint `applicationName` | `fds-<module 짧은 이름>` (**24자 이하** 제한) | `fds-detection`, `fds-alert`, `fds-gateway` |
-| Pinpoint `agentId` | `<applicationName>-<n>` (24자 이하) | `fds-detection-1` |
+| trace `service.name` | `spring.application.name` 그대로 (2026-11-07, ADR-0018). Pinpoint `applicationName`/`agentId` 규칙은 없앴다 | `detection-service`, `fake-pg`, `traffic-bot` |
+| trace · 로그 상관 키 | `traceId`, `spanId` (Micrometer Tracing이 MDC에 넣는다. 직접 만들지 않는다) | |
 
 ## 10. 식별자 값 형식
 

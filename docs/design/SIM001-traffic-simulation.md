@@ -218,6 +218,18 @@ Discord도 콘솔과 같은 위치다: **§5.1 제어 API의 클라이언트일 
 - Discord 명령은 실행 시작 · 상태 조회 · rate 변경 · 즉석 주입 · 정지에 1:1로 대응한다. 새 동작을 만들지 않는다.
   - (2026-10-30) 채팅 명령은 §5.6의 `run` · `status` · `cancel`이다.
   - (2026-11-01) 예외: `/echo <message>`는 연결 확인용 명령이다 (M0 종단 확인 1단계, 사용자 요청). 입력을 그대로 돌려주고 멘션은 울리지 않는다. 명령은 env `DISCORD_GUILD_ID` 서버에만 길드 명령으로 등록한다. 채널 제한은 아직 없다.
+  - (2026-11-07) 예외: `/carry <message>`는 **traffic-bot → fake-pg 연결 확인용** 명령이다 (M0 종단 확인 1.5단계, 사용자 요청). 봇이 메시지를 fake-pg `POST /v1/echo`(§6.3)로 보내고, 두 앱이 각자 받은 시각을 붙여 돌려준다. Discord가 fake-pg에 직접 붙는 것이 아니라 봇 application이 outbound client 포트로 부른다.
+    - 응답 형식(멘션은 울리지 않는다). 시각은 UTC ISO-8601(`Instant.toString()`):
+      ```
+      <message>
+      traffic-bot : <trafficBotReceivedAt> traceId=<trafficBotTraceId>
+      fake-pg : <fakePgReceivedAt> traceId=<fakePgTraceId>
+      ```
+    - `trafficBotReceivedAt`은 봇 handler가 명령을 받은 시각, `fakePgReceivedAt`은 fake-pg handler가 요청을 받은 시각이다. 둘 다 주입한 `Clock`으로 잰다. 줄 형식은 Discord 어댑터가 결과 DTO에서 만든다.
+    - (2026-11-07) `traceId`는 각 앱이 **자기 현재 span의 traceId**를 읽어 싣는다 (Micrometer Tracing, ADR-0018). 두 값이 같으면 `traceparent` 전파가 동작한 것이고(M0 S1 ①), 다르면 끊긴 것이다. 봇의 trace는 Discord 어댑터가 연 observation에서 시작한다. 현재 traceId를 읽는 일은 adapter만 한다: fake-pg는 WebAdapter가 응답 DTO에 넣고(커맨드 · 결과에는 없다), 봇은 Discord 어댑터가 응답을 만들 때 자기 traceId를 읽는다. fake-pg의 traceId는 응답 본문의 값이라 봇 application에는 client 포트 결과의 문자열로만 지나간다. application · domain은 tracing API를 모른다. trace가 없으면 `-`로 표시한다.
+    - fake-pg가 꺼져 있거나 timeout(`sim.fake-pg.*`)이 나면 실패 메시지로 답한다. "생각 중…"에서 멈추게 두지 않는다.
+    - 명령 등록: `updateCommands()`는 서버의 명령 목록을 통째로 바꾸므로 `/echo` · `/carry`의 `CommandData`를 한 번에 넘긴다.
+    - 구현 (2026-11-07): Discord 어댑터는 `SlashCommandAdapter`를 구현하고 `DiscordConfig`가 전부 모아 등록한다. `CarryDiscordAdapter`가 observation `sim.discord.command`(`command=carry`)를 열고, 그 observation을 코루틴 `ReactorContext`에 넣어 `CarryMessageUseCase` → `EchoQueryClientPort` → `@HttpExchange` `FakePgHttpClient`(Boot `WebClient.Builder`, connect 1000ms · response 3000ms)로 부른다. 그래서 WebClient span이 그 자식이 되고 `traceparent`가 붙는다. 메시지 옵션 상한은 1800자다(응답 두 줄을 붙여도 Discord 2000자 안에 든다).
 - 어댑터는 명령을 커맨드로 바꿔 UseCase를 부르는 일만 한다. `CATCH_UP` 중 rate 변경 · 주입 거절(409에 해당) 같은 규칙은 봇 application이 정하고, Discord는 결과를 메시지로 돌려줄 뿐이다.
 - Discord 연결은 봇이 Discord로 여는 바깥 방향 연결이라, 호스트 포트 노출 금지(§5.2)와 충돌하지 않는다.
 - 봇 토큰은 env(`DISCORD_BOT_TOKEN`)로만 받는다. 기본값을 두지 않고, 토큰을 로그에 남기지 않는다. 명령을 받을 채널 · 서버도 env로 제한한다. Slack 토큰도 같은 규칙이다 (env 이름은 연결 방식과 함께 정한다, §5.6 미결).
@@ -347,6 +359,19 @@ fake-pg는 **결제를 받아 승인하고 이벤트를 정직하게 내보내�
 - 이 테스트들은 FDS 쪽에서 레코드를 직접 만들어 넣으므로 fake-pg를 거칠 때보다 재현이 정확하다. 장애 주입은 원래도 동시성 때문에 seed로 재현되지 않아 품질 실행에서 쓰지 않았다.
 - **승인 판정 (2026-10-23 결정)**: 계약에 맞는 요청은 **항상 승인**한다. 거절 규칙은 두지 않는다. `DECLINED`는 원장 스키마(홈서버 V1 적용 완료)에만 남기고 코드에 넣지 않는다(2026-11-01). 402 응답도 없다. 원장에서 모르는 `entry_type`을 읽으면 오류로 처리한다.
 - **인위적 서버 장애를 두지 않는다 (2026-11-01 결정, 사용자).** 이전 설계의 상시 0.1% 503(`fake-pg.failure-rate`)은 지웠다. 503 `PG_UNAVAILABLE`은 실제 실패일 때만 나간다: 발행 실패(§6.1 4단계), UNIQUE 재시도 초과(§6.1). 봇의 같은 키 재시도(§5.1)는 이 실패와 timeout 때문에 그대로 둔다.
+
+### 6.3 연결 확인용 `POST /v1/echo` (2026-11-07)
+traffic-bot `/carry`(§5.5)가 부르는 연결 확인용 엔드포인트다. 결제 흐름(§6.1)과 무관하고 DB · Kafka를 건드리지 않는다.
+
+| 항목 | 값 |
+|---|---|
+| 요청 | `{"message": "..."}` |
+| 응답 | 200 `ApiResponse` 봉투 `{"data":{"message":"...","fakePgReceivedAt":"<Instant>","traceId":"<32자 hex 또는 null>"}}`. `message`는 받은 값 그대로, `traceId`는 이 요청을 처리한 span의 traceId (ADR-0018) |
+| 시각 | fake-pg handler가 주입한 `Clock`으로 잰다. WebAdapter는 판단하지 않는다 |
+| 오류 | 본문 형식 오류는 `libs/shared` `GlobalExceptionHandler`의 처리를 따른다 (별도 에러코드 없음) |
+| 구현 (2026-11-07) | `inbound/web/echo/EchoWebAdapter` → `EchoMessageUseCase`(`EchoCommandHandler`, `Clock` 주입). traceId는 WebAdapter가 `TraceIds.current(tracer)`(`libs/shared`, 코루틴의 `ReactorContext`에 든 observation에서 읽음)로 채운다 |
+
+traffic-bot 쪽 클라이언트는 ADR-0013 "구현 스택"대로 `@HttpExchange`(`suspend`) 인터페이스 + timeout을 명시한 `WebClient`이고, 주소는 `sim.fake-pg.*`(env `FAKEPG_BASE_URL`, §2.7)에서 받는다. 이 클라이언트를 이후 `POST /v1/payments`에도 그대로 쓴다.
 
 ## 7. 품질 리포트
 

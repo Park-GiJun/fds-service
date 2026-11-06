@@ -433,7 +433,7 @@ Redis(4)를 DB(5)보다 먼저 한다. 반대면 5 직후 장애 시 재처리�
 | 3 | ~~이벤트 직렬화~~ | 결정됨: String + JSON envelope ([ADR-0007](../adr/0007-event-schema-format.md)) |
 | 4 | Pending 거래 자동 승격 정책 | M5 |
 | 5 | 임계값(k, Z_TH, FLOOR) 초기값의 타당성 | M4 리포트로 보정 |
-| 6 | Pinpoint 첫 연동 (JDK 25 지원 여부), Ktor/coroutine trace 연속성 | M0~M1에서 확인 |
+| 6 | ~~Pinpoint 첫 연동~~ (2026-11-07) Pinpoint 대신 Micrometer Tracing + Tempo ([ADR-0018](../adr/0018-grafana-observability.md)). coroutine · Kafka trace 연속성 | M0 스파이크 S1 · S5에서 확인 |
 | 7 | ~~케이스 병합 키~~ | 결정됨 (2026-10-18): 사용자 + 대표 룰(`primaryRuleId`), cooldown은 DB로 판정 (§6.3, §7.2) |
 | 8 | ~~레이블 반영과 거래 평가의 동시 갱신~~ | 결정됨 (2026-10-18): snapshot 비의존 멱등 명령 + 레이블 경로 순서 규칙 ([ADR-0011](../adr/0011-commutative-profile-update.md)) |
 | 9 | ~~pending TTL 만료 뒤의 LEGIT 레이블~~ | 결정됨 (2026-10-18): pending의 정본은 evaluation. Redis TTL은 정리용 ([ADR-0011](../adr/0011-commutative-profile-update.md)) |

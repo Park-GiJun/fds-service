@@ -28,7 +28,7 @@
 - Kotlin 2.3 / JDK 25 / Spring Boot 4.1 / Spring Cloud 2025.1 (Gateway만. **Eureka와 Config Server는 쓰지 않는다**, ADR-0014 · ADR-0017)
 - 웹 계층: **Spring WebFlux**. 코드는 Reactor 체인 대신 **코루틴(`suspend`)** 으로 쓴다
 - 영속성: **Exposed DSL(R2DBC)** + PostgreSQL (홈서버 공유 인스턴스, DB-per-service)
-- 메시징: **`spring-kafka`** (Reactor Kafka 미사용) · 캐시/상태: Redis(**Redisson**, Lua 미사용) + Caffeine(로컬) · APM: Pinpoint
+- 메시징: **`spring-kafka`** (Reactor Kafka 미사용) · 캐시/상태: Redis(**Redisson**, Lua 미사용) + Caffeine(로컬) · 관측: **Micrometer Tracing(OTel) + lab-server Grafana 스택**(로그 Loki · trace Tempo, Pinpoint 미사용, ADR-0018)
 - 시뮬레이션: **Spring Boot + 헥사고날** (`traffic-bot`, `fake-pg`, ADR-0013, ADR-0016)
 
 ## 누가 무엇을 만드는가
@@ -213,12 +213,15 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 
 ## 인프라 (홈서버 공유, ADR-0008)
 
-- 공유 인프라: `infra-postgres`(pg16, 5432), `infra-redis`(redis 8, 호스트 6380, requirepass), `infra-kafka`(4.4.0 단일 브로커, 내부 `kafka:9092`, 호스트 `:9094`), Pinpoint 3.1.1(`pinpoint-collector` 9991~9993). 네트워크는 `infra-net`(external) + `fds-net`.
+- 공유 인프라: `infra-postgres`(pg16, 5432), `infra-redis`(redis 8, 호스트 6380, requirepass), `infra-kafka`(4.4.0 단일 브로커, 내부 `kafka:9092`, 호스트 `:9094`). 네트워크는 `infra-net`(external) + `fds-net`.
 - 격리: DB는 `fds_*`, Redis는 `fds:` prefix, 토픽은 `payment.*` / `fds.*` / `sim.*`.
-- **Pinpoint 전용 Redis(6381)는 쓰지 않는다.** Redis는 `infra-redis`만 쓴다.
+- Redis는 `infra-redis`만 쓴다 (다른 Redis 인스턴스에 붙지 않는다).
 - **Kafka 브로커는 토픽 자동 생성이 켜져 있고 기본 파티션이 1이다.** 토픽 생성 스크립트를 앱보다 먼저 실행하고, 앱은 기동할 때 토픽의 파티션 수를 검증한다. **파티션 수는 나중에 늘리지 않는다.** 늘리면 키→파티션 매핑이 바뀌어 사용자 순서가 깨진다. 바꿔야 하면 `v{N+1}` 토픽으로 옮긴다. RF는 1이다.
 - Postgres에는 `postgres` 롤이 없다. DB·롤 생성 스크립트는 admin superuser(`DB_ADMIN_USER`)로 실행한다. **앱은 전용 롤 `fds_app`으로만 접속한다** (superuser로 붙지 않는다).
-- Pinpoint collector는 Pinpoint Docker 네트워크(external)에 붙여 `pinpoint-collector`로 접속한다. 주소는 env `PINPOINT_COLLECTOR_HOST`로 준다.
+- **관측 인프라(Grafana · Loki · Tempo · Alloy)는 lab-server가 소유한다** (ADR-0018). 이 저장소는 띄우지 않고, 수집 설정을 바꿀 일은 lab-server에서 한다.
+  - 로그는 stdout JSON(Boot structured logging)으로만 찍는다. Alloy가 컨테이너 로그를 Loki로 보낸다. 앱에 Loki appender를 넣지 않는다.
+  - trace는 Micrometer Tracing(OTel bridge) → OTLP(env `OTLP_TRACING_ENDPOINT`, 기본값 없음). 전파는 W3C `traceparent`이고, HTTP는 Boot의 `WebClient.Builder`, Kafka는 spring-kafka observation이 싣는다. Discord 같은 비 HTTP 입구는 inbound adapter가 observation을 연다. application · domain은 tracing API를 모른다.
+  - 관측이 죽어도 요청 · 탐지는 멈추지 않는다 (불변식 5는 탐지 데이터 경로에만 해당).
 - 호스트 IP와 계정명을 저장소에 커밋하지 않는다 (`.env`에만 둔다).
 - **DB URL 환경변수는 서비스별로 따로 둔다** (`DETECTION_DB`, `ALERT_DB` …). 하나로 합치면 조인하고 싶어지고, 그러면 경계가 무너진다.
 - 토픽은 `infra/kafka/create-topics.sh`로 **명시적으로 만든다.** 자동 생성에 기대지 않는다.

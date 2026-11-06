@@ -35,7 +35,7 @@ flowchart LR
     K[("Kafka")]
     R[("Redis")]
     PGDB[("PostgreSQL")]
-    PP["Pinpoint"]
+    PP["Grafana · Loki · Tempo<br/>(lab-server)"]
   end
 
   DSC -- "제어 명령 (봇이 여는 연결)" --> BOT
@@ -78,7 +78,7 @@ flowchart LR
 
 | 영역 | 선택 | 비고 |
 |---|---|---|
-| 언어/런타임 | **Kotlin 2.3.x, JDK 25** | lab-server와 툴체인 통일. Pinpoint 호환은 M0에서 확인. [ADR-0001](../adr/0001-baseline-stack.md) |
+| 언어/런타임 | **Kotlin 2.3.x, JDK 25** | lab-server와 툴체인 통일. [ADR-0001](../adr/0001-baseline-stack.md) |
 | 프레임워크 | **Spring Boot 4.1.x** | 4.2 GA가 2026-11 예정이라, 나오면 업그레이드 PR을 따로 연다 |
 | Spring Cloud | **2025.1.x (Oakwood)** | Boot 4.1 호환. Paddington(2026.0)은 아직 milestone |
 | Web | Spring WebFlux + Kotlin Coroutines | WebAdapter → port → handler → adapter까지 전부 `suspend fun` |
@@ -89,7 +89,7 @@ flowchart LR
 | 시뮬레이터 | Spring Boot 4.1 WebFlux + 헥사고날 | [ADR-0013](../adr/0013-spring-hexagonal-for-simulation.md), [ADR-0016](../adr/0016-back-to-spring-for-simulation.md) (2026-11-02, Rust에서 복귀) |
 | 시뮬레이션 콘솔 | React + Vite + TypeScript (npm, Gradle 밖) | 봇 제어 API 클라이언트. [ADR-0002 개정](../adr/0002-ktor-for-simulation.md) |
 | 디스커버리/설정 | **Config Server · 디스커버리 없음**: 앱 yml + env, 공통 설정은 `libs/shared`의 `fds-common.yml`, 고정 URL `fds.services.<svc>.url` | N100 메모리 예산 주의. [ADR-0008](../adr/0008-homeserver-infra.md), [ADR-0014](../adr/0014-no-service-discovery.md), [ADR-0017](../adr/0017-no-config-server.md) |
-| APM | Pinpoint (홈서버에 기동되어 있음, **FDS가 첫 연동**) | 코루틴 구간 trace는 일부 끊길 수 있음 (§7) |
+| 관측 | Micrometer Tracing(OTel bridge) + OTLP, 로그는 stdout JSON. 저장 · 화면은 lab-server Grafana · Loki · Tempo | Pinpoint 미사용 (2026-11-07). 코루틴 경계 trace 연속성은 S1에서 확인 (§7). [ADR-0018](../adr/0018-grafana-observability.md) |
 | 테스트 | Kotest(+ property) / MockK, embedded-postgres, Testcontainers(Redis/Kafka), Konsist | JUnit Platform 위에서 실행. [컨벤션 §9](../conventions/code-convention.md) |
 | 포매팅 | ktlint (`ktlint_official`, Spotless) + `.editorconfig` | [컨벤션 §1](../conventions/code-convention.md) |
 
@@ -157,7 +157,8 @@ fds-service/
 
 ## 7. 관측성
 
-- **Trace**: Pinpoint agent(`-javaagent`)를 모든 JVM 서비스에 붙인다. 홈서버 Pinpoint(3.1.1)에 연동된 프로젝트는 FDS가 처음이다. Phase 0에서 JDK 25 agent 기동까지는 확인했고([ADR-0001](../adr/0001-baseline-stack.md)), WebFlux/coroutine 계측은 스파이크 S1, Kafka header trace 전파는 S5에서 확정한다.
+- **Trace** (2026-11-07, [ADR-0018](../adr/0018-grafana-observability.md)): Micrometer Tracing(OTel bridge)으로 span을 만들어 OTLP로 lab-server Alloy → Tempo에 보낸다. 전파는 W3C `traceparent`(HTTP는 `WebClient`, Kafka는 spring-kafka observation 헤더). WebFlux/coroutine 경계 연속성은 스파이크 S1, Kafka 전파는 S5에서 확정한다. Pinpoint는 쓰지 않는다.
+- **로그**: stdout JSON 구조화 로그에 `traceId` · `spanId`와 도메인 MDC 키가 들어간다. lab-server Alloy가 컨테이너 로그를 Loki로 모은다. Grafana에서 로그의 `traceId`로 Tempo trace를 연다.
   - 리스크: Kotlin coroutine 컨텍스트 전환 구간에서 trace가 끊길 수 있다. Phase 1에서는 **`txnId`를 상관관계 키로** 쓰고 모든 로그에 MDC로 남겨 보완한다.
 - **Metrics** (Actuator/Micrometer): consumer lag, 평가 지연(p50/p99), 룰별 hit 수, 알림 발송 성공/실패, DLT 유입 수.
 - **품질 지표**: 봇 ground truth와 알림을 join해 precision / recall / 탐지 지연을 낸다 (F001 §9).
@@ -172,7 +173,7 @@ fds-service/
 
 | 마일스톤 | 내용 | 완료 기준 |
 |---|---|---|
-| M0 | 저장소 골격, build-logic, version catalog, **fake-pg(결제 승인 · 이벤트 발행, M1에서 앞당김)**, gateway 기동, Pinpoint agent 연동 확인 | curl 결제 → 승인 이벤트가 토픽에 쌓임. gateway가 고정 URL로 라우팅하고, Pinpoint에 trace가 보임 |
+| M0 | 저장소 골격, build-logic, version catalog, **fake-pg(결제 승인 · 이벤트 발행, M1에서 앞당김)**, gateway 기동, tracing(OTLP) 연동 확인 | curl 결제 → 승인 이벤트가 토픽에 쌓임. gateway가 고정 URL로 라우팅하고, Grafana(Tempo)에 trace가 보이며 Loki에서 같은 `traceId`로 로그가 묶임 |
 | M1 | traffic-bot · 제어 API · Discord 제어 → `lab-server` FDS 탭 연결 ([SIM001](../design/SIM001-traffic-simulation.md)) | 봇이 90일 따라잡기 후 실시간으로 전환하며 `payment.transaction.authorized.v1`이 쌓임. 같은 seed면 같은 거래열 |
 | M2 | detection-service: 프로필 + R-AMT-001 | 주입한 SPIKE 시나리오가 `fds.alert.raised.v1`로 나옴 |
 | M3 | alert-service: 케이스 저장 + 중복 억제 + NotificationPort(Logging adapter) | 알림 1건 = 케이스 1건 (재처리해도 중복 없음) |

@@ -1,6 +1,8 @@
 spring:
   application:
     name: traffic-bot
+  reactor:
+    context-propagation: auto
 
 server:
   port: 19322
@@ -9,3 +11,21 @@ sim:
   discord:
     token: ${DISCORD_BOT_TOKEN}
     guild-id: ${DISCORD_GUILD_ID}
+  fake-pg:
+    base-url: ${FAKEPG_BASE_URL}
+    connect-timeout-millis: 1000
+    response-timeout-millis: 3000
+
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACING_ENDPOINT}
+  otlp:
+    metrics:
+      export:
+        enabled: false

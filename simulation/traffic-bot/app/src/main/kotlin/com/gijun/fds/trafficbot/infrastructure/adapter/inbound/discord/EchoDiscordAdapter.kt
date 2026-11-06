@@ -26,10 +26,11 @@ private const val MAX_MESSAGE_LENGTH = 2000
 class EchoDiscordAdapter(
     private val echoMessageUseCase: EchoMessageUseCase,
 ) : ListenerAdapter(),
+    SlashCommandAdapter,
     AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    val commandData: CommandData =
+    override val commandData: CommandData =
         Commands
             .slash(COMMAND_NAME, "입력한 내용을 그대로 돌려준다")
             .addOptions(

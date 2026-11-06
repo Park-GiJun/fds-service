@@ -2,7 +2,7 @@ pipeline {
     agent any
 
     parameters {
-        choice(name: 'SERVICE', choices: ['all', 'traffic-bot'], description: '배포할 서비스')
+        choice(name: 'SERVICE', choices: ['all', 'fake-pg', 'traffic-bot'], description: '배포할 서비스')
     }
 
     options {

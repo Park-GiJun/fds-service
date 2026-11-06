@@ -3,9 +3,26 @@
 # 실행: docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 # 시크릿은 env 로만 받는다. fallback 기본값을 두지 않는다 (값이 없으면 compose 가 멈춘다, ADR-0008).
 # 호스트에 포트를 여는 것은 gateway 뿐이다. traffic-bot 은 인증이 없으므로 포트를 열지 않는다 (SIM001 §5.4).
+# trace 는 lab-server 가 소유한 lab-otlp 네트워크의 Alloy 로 보낸다 (ADR-0018). 로그는 stdout JSON 이고 Alloy 가 모은다.
 name: fds
 
 services:
+  fake-pg:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        MODULE: simulation:fake-pg:app
+        APP: fake-pg
+    image: fds-fake-pg
+    container_name: fds-fake-pg
+    restart: unless-stopped
+    mem_limit: 512m
+    networks: [fds-net, lab-otlp]
+    environment:
+      OTLP_TRACING_ENDPOINT: http://lab-alloy:4318/v1/traces
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
+
   traffic-bot:
     build:
       context: ..
@@ -17,11 +34,18 @@ services:
     container_name: fds-traffic-bot
     restart: unless-stopped
     mem_limit: 512m
-    networks: [fds-net]
+    networks: [fds-net, lab-otlp]
+    depends_on: [fake-pg]
     environment:
       DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:?DISCORD_BOT_TOKEN 이 필요하다}
       DISCORD_GUILD_ID: ${DISCORD_GUILD_ID:?DISCORD_GUILD_ID 가 필요하다}
+      FAKEPG_BASE_URL: http://fds-fake-pg:19320
+      OTLP_TRACING_ENDPOINT: http://lab-alloy:4318/v1/traces
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
 
 networks:
   fds-net:
     name: fds-net
+  lab-otlp:
+    name: lab-otlp
+    external: true

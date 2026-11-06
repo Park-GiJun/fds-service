@@ -22,6 +22,8 @@ dependencies {
     compileOnly("org.springframework.boot:spring-boot-starter-kafka")
     compileOnly("org.postgresql:r2dbc-postgresql")
     compileOnly("tools.jackson.module:jackson-module-kotlin")
+    compileOnly("io.micrometer:micrometer-tracing")
+    compileOnly("io.micrometer:context-propagation")
 
     testImplementation("org.springframework.boot:spring-boot-starter-webflux")
     testImplementation("org.springframework.boot:spring-boot-starter-kafka")

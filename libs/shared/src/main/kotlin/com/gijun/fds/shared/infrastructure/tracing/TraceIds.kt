@@ -7,6 +7,7 @@ import io.micrometer.tracing.handler.TracingObservationHandler
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.reactor.ReactorContext
+import org.springframework.core.PropagationContextElement
 import reactor.util.context.Context
 
 object TraceIds {
@@ -22,6 +23,8 @@ object TraceIds {
         of(currentCoroutineContext()[ReactorContext]?.context?.getOrDefault<Observation>(ObservationThreadLocalAccessor.KEY, null))
             ?: tracer.currentSpan()?.context()?.traceId()
 
-    fun reactorContextOf(observation: Observation): CoroutineContext =
-        ReactorContext(Context.of(ObservationThreadLocalAccessor.KEY, observation))
+    fun coroutineContextOf(observation: Observation): CoroutineContext {
+        val propagation = observation.openScope().use { PropagationContextElement() }
+        return propagation + ReactorContext(Context.of(ObservationThreadLocalAccessor.KEY, observation))
+    }
 }

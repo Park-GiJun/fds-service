@@ -71,23 +71,31 @@ class CarryDiscordAdapter(
                 .start()
         val trafficBotTraceId = TraceIds.of(observation)
         return try {
-            val result =
-                withContext(TraceIds.reactorContextOf(observation)) {
-                    carryMessageUseCase.carryMessage(CarryMessageCommand(message))
-                }
-            log.info { "carry 완료 command=$COMMAND_NAME traceId=$trafficBotTraceId fakePgTraceId=${result.fakePgTraceId}" }
+            withContext(TraceIds.coroutineContextOf(observation)) {
+                carryTraced(message, observation, trafficBotTraceId)
+            }
+        } finally {
+            observation.stop()
+        }
+    }
+
+    private suspend fun carryTraced(
+        message: String,
+        observation: Observation,
+        trafficBotTraceId: String?,
+    ): String =
+        try {
+            val result = carryMessageUseCase.carryMessage(CarryMessageCommand(message))
+            log.info { "carry 완료 command=$COMMAND_NAME fakePgTraceId=${result.fakePgTraceId}" }
             format(result, trafficBotTraceId)
         } catch (e: CancellationException) {
             observation.error(e)
             throw e
         } catch (e: Exception) {
             observation.error(e)
-            log.warn(e) { "carry 실패 command=$COMMAND_NAME traceId=$trafficBotTraceId" }
+            log.warn(e) { "carry 실패 command=$COMMAND_NAME" }
             "fake-pg 까지 가지 못했다: ${e::class.simpleName} traceId=${trafficBotTraceId ?: NO_TRACE}"
-        } finally {
-            observation.stop()
         }
-    }
 
     private fun format(
         result: CarryMessageResult,

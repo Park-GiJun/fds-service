@@ -16,7 +16,12 @@ import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldStartWith
 import io.micrometer.observation.ObservationRegistry
 import java.net.InetSocketAddress
+import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.slf4j.MDC
 import org.springframework.boot.SpringBootConfiguration
 import org.springframework.boot.WebApplicationType
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
@@ -98,5 +103,27 @@ class CarryDiscordAdapterTracingTest :
             val reply = CarryDiscordAdapter(failing, ObservationRegistry.NOOP).carry("안녕")
 
             reply shouldStartWith "fake-pg 까지 가지 못했다: IllegalStateException"
+        }
+
+        test("Discord 입구에서 연 trace 의 traceId 가 스레드가 바뀌어도 로그 MDC 에 남아 있다") {
+            val seen = mutableMapOf<String, String?>()
+            val probe =
+                object : CarryMessageUseCase {
+                    override suspend fun carryMessage(command: CarryMessageCommand): CarryMessageResult {
+                        seen["before"] = MDC.get("traceId")
+                        delay(20)
+                        seen["afterDelay"] = MDC.get("traceId")
+                        seen["onOtherDispatcher"] = withContext(Dispatchers.IO) { MDC.get("traceId") }
+                        return CarryMessageResult("안녕", Instant.EPOCH, Instant.EPOCH, null)
+                    }
+                }
+            val registry = context.getBean(ObservationRegistry::class.java)
+
+            val reply = withContext(Dispatchers.Default) { CarryDiscordAdapter(probe, registry).carry("안녕") }
+
+            val trafficBotTraceId = reply.lines()[1].substringAfter("traceId=")
+            trafficBotTraceId shouldNotBe "-"
+            seen shouldBe mapOf("before" to trafficBotTraceId, "afterDelay" to trafficBotTraceId, "onOtherDispatcher" to trafficBotTraceId)
+            MDC.get("traceId") shouldBe null
         }
     })

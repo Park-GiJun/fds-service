@@ -129,6 +129,7 @@ trim_trailing_whitespace = false
 - 시크릿, webhook URL, 비밀번호, 토큰은 절대 로그에 남기지 않는다.
 - (2026-11-07, ADR-0018) 로그는 **stdout JSON**(Boot structured logging)으로만 낸다. 파일 appender · Loki appender를 두지 않는다. lab-server Alloy가 컨테이너 로그를 Loki로 모은다.
 - `traceId` · `spanId`는 Micrometer Tracing이 MDC에 넣는다. 직접 만들거나 덮어쓰지 않는다. trace를 다룰 일(observation 열기)은 inbound adapter와 설정에서만 하고, application · domain은 tracing API를 import하지 않는다.
+- HTTP가 아닌 입구(Discord 등)에서 연 observation은 `withContext(TraceIds.coroutineContextOf(observation)) { … }`로 잇는다. scope를 열어 둔 채 suspend하지 않는다(재개되는 스레드가 달라 ThreadLocal이 어긋난다). HTTP suspend 핸들러는 Spring 7이 MDC를 이어 준다.
 
 ## 8. 설정
 

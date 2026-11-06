@@ -220,7 +220,7 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 - Postgres에는 `postgres` 롤이 없다. DB·롤 생성 스크립트는 admin superuser(`DB_ADMIN_USER`)로 실행한다. **앱은 전용 롤 `fds_app`으로만 접속한다** (superuser로 붙지 않는다).
 - **관측 인프라(Grafana · Loki · Tempo · Alloy)는 lab-server가 소유한다** (ADR-0018). 이 저장소는 띄우지 않고, 수집 설정을 바꿀 일은 lab-server에서 한다.
   - 로그는 stdout JSON(Boot structured logging)으로만 찍는다. Alloy가 컨테이너 로그를 Loki로 보낸다. 앱에 Loki appender를 넣지 않는다.
-  - trace는 Micrometer Tracing(OTel bridge) → OTLP(env `OTLP_TRACING_ENDPOINT`, 기본값 없음). 전파는 W3C `traceparent`이고, HTTP는 Boot의 `WebClient.Builder`, Kafka는 spring-kafka observation이 싣는다. Discord 같은 비 HTTP 입구는 inbound adapter가 observation을 연다. application · domain은 tracing API를 모른다.
+  - trace는 Micrometer Tracing(OTel bridge) → OTLP(env `OTLP_TRACING_ENDPOINT`, 기본값 없음). 전파는 W3C `traceparent`이고, HTTP는 Boot의 `WebClient.Builder`, Kafka는 spring-kafka observation이 싣는다. Discord 같은 비 HTTP 입구는 inbound adapter가 observation을 열고 `TraceIds.coroutineContextOf(observation)`(`libs/shared`) 안에서 UseCase를 부르고 로그를 찍는다. 그래야 WebClient에 `traceparent`가 붙고 로그 MDC에 `traceId`가 남는다. HTTP suspend 핸들러는 Spring이 이어 주므로 따로 하지 않는다. application · domain은 tracing API를 모른다.
   - 관측이 죽어도 요청 · 탐지는 멈추지 않는다 (불변식 5는 탐지 데이터 경로에만 해당).
 - 호스트 IP와 계정명을 저장소에 커밋하지 않는다 (`.env`에만 둔다).
 - **DB URL 환경변수는 서비스별로 따로 둔다** (`DETECTION_DB`, `ALERT_DB` …). 하나로 합치면 조인하고 싶어지고, 그러면 경계가 무너진다.

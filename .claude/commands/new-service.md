@@ -131,7 +131,7 @@ include("services:<name>-service:domain", "services:<name>-service:app")   // <�
 ### 8. 배포 등록
 - `deploy/docker-compose.yml` 에 서비스 블록을 추가한다. detection-service 블록을 복사해 DB URL·포트·`mem_limit` 을 바꾼다.
 - 공용 Dockerfile 의 의존성 캐시 레이어에 새 `build.gradle.kts` COPY 를 추가한다.
-- Pinpoint agent 환경변수(`applicationName=<name>-service`)를 넣는다.
+- tracing 환경변수 `OTLP_TRACING_ENDPOINT`를 넣는다 (ADR-0018). Pinpoint agent는 쓰지 않는다.
 
 ### 9. ★ Kafka 참여 서비스라면 (해당할 때만, 그러나 반드시)
 1. **`libs/contracts` 에 계약을 먼저 정의한다.** 토픽 상수(`{도메인}.{이벤트}.v{N}`)와 페이로드를 추가한다.

@@ -16,10 +16,11 @@ class EchoWebAdapterTracingTest :
 
         beforeSpec {
             context =
-                SpringApplicationBuilder(FakePgApplication::class.java)
+                SpringApplicationBuilder(FakePgApplication::class.java, MdcProbeWebAdapter::class.java)
                     .properties(
                         "server.port=0",
                         "OTLP_TRACING_ENDPOINT=http://127.0.0.1:9/v1/traces",
+                        "logging.structured.format.console=logstash",
                     ).run()
             val port = context.environment.getRequiredProperty("local.server.port")
             client = WebTestClient.bindToServer().baseUrl("http://127.0.0.1:$port").build()
@@ -46,6 +47,25 @@ class EchoWebAdapterTracingTest :
                 .isEqualTo(traceId)
                 .jsonPath("$.data.fakePgReceivedAt")
                 .value<String> { it shouldMatch Regex("""\d{4}-\d{2}-\d{2}T.+Z""") }
+        }
+
+        test("suspend 핸들러에서 스레드가 바뀌어도 로그 MDC 에 traceId 가 남아 있다") {
+            val traceId = "0af7651916cd43dd8448eb211c80319c"
+
+            client
+                .get()
+                .uri("/test/mdc")
+                .header("traceparent", "00-$traceId-b7ad6b7169203331-01")
+                .exchange()
+                .expectStatus()
+                .isOk
+                .expectBody()
+                .jsonPath("$.before")
+                .isEqualTo(traceId)
+                .jsonPath("$.afterDelay")
+                .isEqualTo(traceId)
+                .jsonPath("$.onOtherDispatcher")
+                .isEqualTo(traceId)
         }
 
         test("traceparent 가 없으면 새 trace 를 시작해 32자 traceId 를 싣는다") {

@@ -18,8 +18,12 @@ services:
     container_name: fds-fake-pg
     restart: unless-stopped
     mem_limit: 512m
-    networks: [fds-net, lab-otlp]
+    networks: [fds-net, infra-net, lab-otlp]
     environment:
+      FAKEPG_DB: ${FAKEPG_DB:?FAKEPG_DB 가 필요하다}
+      DB_USERNAME: ${DB_USERNAME:?DB_USERNAME 이 필요하다}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD 가 필요하다}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       OTLP_TRACING_ENDPOINT: http://lab-alloy:4318/v1/traces
       LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
 
@@ -46,6 +50,9 @@ services:
 networks:
   fds-net:
     name: fds-net
+  infra-net:
+    name: infra-net
+    external: true
   lab-otlp:
     name: lab-otlp
     external: true

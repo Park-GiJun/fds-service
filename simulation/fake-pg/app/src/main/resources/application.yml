@@ -3,9 +3,28 @@ spring:
     name: fake-pg
   reactor:
     context-propagation: auto
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+        max.block.ms: 3000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+    template:
+      observation-enabled: true
 
 server:
   port: 19320
+
+fds:
+  db:
+    url: r2dbc:postgresql://${FAKEPG_DB}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
 
 management:
   tracing:

@@ -20,6 +20,8 @@ class EchoWebAdapterTracingTest :
                     .properties(
                         "server.port=0",
                         "OTLP_TRACING_ENDPOINT=http://127.0.0.1:9/v1/traces",
+                        "KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:9",
+                        "spring.autoconfigure.exclude=com.gijun.fds.shared.infrastructure.persistence.FdsPersistenceAutoConfiguration",
                         "logging.structured.format.console=logstash",
                     ).run()
             val port = context.environment.getRequiredProperty("local.server.port")

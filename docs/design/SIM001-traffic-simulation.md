@@ -12,7 +12,7 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 | §3 | 페르소나와 금액 분포 | **결정됨** (2026-10-18, 채널 · 국가 · 카드는 2026-10-26) |
 | §4 | 시나리오 주입과 정답 발행 시점 (시나리오 목록은 F001 §9) | **결정됨** (2026-10-18, 대상 배정 · `LEGIT_BIG_PURCHASE` 금액은 2026-10-26) |
 | §5 | 제어 API, 실행 명세(`sim.run.started.v1`), 시뮬레이션 콘솔(§5.4), 채팅 제어 클라이언트(§5.5), 시나리오 실행과 대기열(§5.6) | **결정됨** (2026-10-18, 콘솔은 2026-10-20, 실시간 트래픽 · 현재 실행 조회 · 실패 처리는 2026-10-26, Discord는 2026-10-27, Slack · 시나리오 실행 · 대기열 · 실행 간 userId 분리는 2026-10-30). §5.6 미결 표가 남아 있다 |
-| §6 | fake-pg 결제 API, 승인–발행 정합성 (장애 주입 없음, §6.2) | **결정됨** (2026-10-18, 2026-10-19 원장식으로 변경, 2026-10-23 장애 주입 제거) |
+| §6 | fake-pg 결제 API, 승인–발행 정합성 (장애 주입 없음, §6.2) | **결정됨** (2026-10-18, 2026-10-19 원장식으로 변경, 2026-10-23 장애 주입 제거, 2026-11-09 응답 · 오류 · 검증 · 설정) |
 | §7 | 품질 리포트 (`simulation/quality-report`), 실행 간 FDS 상태 초기화 | **결정됨** (2026-10-18, 시나리오 실행의 userId 분리는 2026-10-30) |
 | §8 | 시뮬레이션 앱 내부 구조 (헥사고날 대신 가벼운 레이어) | **Superseded** (2026-10-27, ADR-0013: Spring Boot + 헥사고날. 2026-11-03 구현 스택 확정: shared · spring-kafka · `@HttpExchange`) |
 
@@ -314,6 +314,36 @@ Discord도 콘솔과 같은 위치다: **§5.1 제어 API의 클라이언트일 
 - **발행 실패는 503 `PG_UNAVAILABLE`이다.** 봇은 같은 키로 재시도한다.
 - `approvedAt`은 **마이크로초로 자른다**(`simulatedApprovedAt` 포함). 원장 `TIMESTAMPTZ`가 마이크로초까지라, 자르지 않으면 첫 발행과 재발행의 `approvedAt`이 달라진다. `simulatedApprovedAt`의 미래 시각 검사는 새 판정(3의 새 `AUTHORIZED`)에서만 한다.
 - `txnId`의 ULID(48비트 ms 시각 + 80비트 난수, Crockford base32 26자)는 라이브러리 없이 fake-pg `domain`에서 만든다. `Clock`·`Random`을 주입받는다. 실행마다 달라도 되므로(§6.2) seed 재현 대상이 아니다.
+
+**응답 · 오류 · 검증 (2026-11-09, 사용자 결정)**
+
+| 상태 | 본문 | 언제 |
+|---|---|---|
+| 200 | `ApiResponse` 봉투 `{"data":{"txnId":"pg_…","approvedAt":"<Instant>"}}` | 첫 승인, 또는 같은 키 재요청(`PUBLISHED` 있음, 원장의 `txnId` · `approvedAt`을 그대로) |
+| 400 | `INVALID_PAYMENT_REQUEST` | `Idempotency-Key` 없음 · 36자 UUID 아님, 본문 형식 오류, 새 판정인데 미래 `simulatedApprovedAt` |
+| 422 | `IDEMPOTENCY_KEY_MISMATCH` | 같은 키인데 `userId` · 금액 · 통화가 원장과 다름 |
+| 503 | `PG_UNAVAILABLE` | 발행 실패, UNIQUE 재조회 3회 초과 |
+
+- **응답에 `status` 필드를 두지 않는다.** 항상 승인이고(§6.2) 402도 없어서 정보가 없다. 이전 Ktor 구현의 `status` · `txnId` · `approvedAt` 응답은 대체한다. 봉투는 §6.3 echo와 같은 `libs/shared` `ApiResponse`이고, 오류 본문은 `GlobalExceptionHandler` 형식을 따른다.
+- **400은 `INVALID_PAYMENT_REQUEST` 하나다.** 미래 `simulatedApprovedAt`에 별도 코드를 두지 않고 메시지로 구분한다. 봇은 400이면 어느 경우든 실행을 `FAILED`로 끝내므로(§5.1) 코드를 나눠도 봇의 동작이 같다.
+- **422는 유지한다.** `libs/kernel`의 `DomainException` 카테고리에 422가 없으므로 **422 카테고리(`UnprocessableException`)를 kernel에 추가한다** (`GlobalExceptionHandler.statusOf` 함께). 기각: 409 `ConflictException`으로 바꾸는 안. IETF Idempotency-Key 초안도 같은 키 · 다른 본문을 422로 두고, 409는 같은 키 요청이 처리 중일 때에 쓴다. fake-pg는 실제 PG 흉내라 의미가 맞는 코드를 남긴다.
+- 검사 순서: 형식 검증 → 원장 조회 · 422 판정 → (새 판정일 때만) 미래 시각 검사.
+
+| 필드 | 규칙 | 근거 |
+|---|---|---|
+| `Idempotency-Key` | 길이 36을 먼저 보고 `UUID.fromString` | 위 1단계 |
+| `userId` | 비어 있지 않음 | contracts `UserId` |
+| `amount` | **0보다 크다.** contracts `Money`는 0을 허용하므로 fake-pg domain에서 따로 막는다 | 원장 `chk_payment_ledger_amount_positive` |
+| `currency` | `[A-Z]{3}` | contracts `Money` |
+| `channel` | `ONLINE` / `OFFLINE` | naming §1 |
+| `country` | `[A-Z]{2}` | §3.1 (`KR` 고정) |
+| `mcc` | 숫자 4자리 문자열 (0으로 시작할 수 있어 숫자로 바꾸지 않는다) | §8.1 |
+| `merchantId` · `cardMasked` | 비어 있지 않음 | - |
+| `simulatedApprovedAt` | 벽시계보다 미래면 거부. 새 판정에서만 검사 | §2.4 |
+
+**설정 (2026-11-09, `aaf8bc3` · `bd5124c`)**
+- fake-pg producer: `acks=all`, idempotence, `String` 직렬화, `delivery.timeout.ms=10000`, `request.timeout.ms=5000`(`delivery.timeout.ms` ≥ linger + request timeout이어야 한다), `max.block.ms=3000`(브로커가 죽었을 때 `send()`의 메타데이터 대기는 delivery timeout에 들지 않는다), `template.observation-enabled=true`(Kafka trace, M0 S5). DB는 `fds.db.*` ← env `FAKEPG_DB` · `DB_USERNAME` · `DB_PASSWORD`. 배포 compose는 fake-pg를 `infra-net`에 붙이고 `KAFKA_BOOTSTRAP_SERVERS=kafka:9092`를 넣는다.
+- **봇의 승인 호출 timeout은 fake-pg `delivery.timeout.ms`보다 길게 둔다** (예: 15s). 짧으면 봇이 끊은 뒤 fake-pg 발행이 성공하는 구간이 늘어 재시도가 잦아진다. 지금 `sim.fake-pg.response-timeout-millis`는 `/carry`용 3000이라 승인 클라이언트를 붙일 때 올린다.
 
 - 4에서 ack를 못 받았지만 실제로는 기록된 경우, 재시도가 같은 `txnId`로 다시 발행한다. FDS는 멱등이라 문제없다.
 - 봇이 재시도를 포기하면 `AUTHORIZED`만 남고, 이벤트가 나갔을 수도 있다. 그 알림은 리포트에서 `UNKNOWN`이 된다.

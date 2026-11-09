@@ -216,7 +216,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
   - (2026-11-03) 루트 `Dockerfile` 작성: `ARG MODULE`(Gradle 경로) + `ARG APP`(bootJar 이름), 비루트(65534) 실행. **Pinpoint agent는 아직 넣지 않았다**
   - (2026-11-03) **BuildKit Gradle 캐시는 뺐다.** 홈서버 `ci-jenkins`의 Docker CLI에 buildx가 없어 classic builder로 빌드되고, `RUN --mount`에서 실패했다 (Jenkins 빌드 #4). 캐시를 쓰려면 Jenkins 이미지에 buildx를 넣어야 한다
 - [ ] `deploy/docker-compose.yml`: `fds-net` + `infra-net`(external) + `lab-otlp`(external, trace를 보내는 서비스만, ADR-0018), 서비스별 `mem_limit`(ADR-0008 표), 호스트 노출은 gateway만
-  - (2026-11-03) traffic-bot만 등록했다 (`fds-net`, 512m, 포트 미노출). `infra-net`은 Kafka를 쓰는 서비스를 넣을 때 붙인다. (2026-11-07) Pinpoint 네트워크는 없앴다. lab-server 중계(`TRAFFIC_BOT_URL`)가 봇에 닿을 네트워크는 아직 정하지 않았다 (SIM001 §5.2)
+  - (2026-11-03) traffic-bot만 등록했다 (`fds-net`, 512m, 포트 미노출). `infra-net`은 Kafka를 쓰는 서비스를 넣을 때 붙인다 → (2026-11-09) fake-pg에 붙였다(`bd5124c`). (2026-11-07) Pinpoint 네트워크는 없앴다. lab-server 중계(`TRAFFIC_BOT_URL`)가 봇에 닿을 네트워크는 아직 정하지 않았다 (SIM001 §5.2)
 - [ ] `.env.example`, `deploy/.env.example`: 자격증명 키만 적는다. fallback 기본값을 두지 않는다 (로컬 compose용 `infra/.env.example`은 작성함)
   - (2026-11-03) `deploy/.env.example`에 traffic-bot 키(`DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`)를 적었다
 
@@ -261,6 +261,10 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [x] (2026-11-02) ADR-0016: Kotlin + Spring Boot로 복귀. `simulation/{fake-pg,traffic-bot}` · JDA · settings를 `26fbf19`로 복원하고 Rust workspace 삭제
 - [x] (2026-11-03) ADR-0013 미정 항목 결정 ("구현 스택"): 두 앱 모두 `libs/shared` 사용(`fds-common.yml` 미import), Kafka는 spring-kafka, 봇 → fake-pg는 `@HttpExchange`(`suspend`) + timeout 명시 `WebClient`. CLAUDE.md · SIM001 §8 · ADR-0016에 반영
 - [ ] fake-pg 재구현 (Spring Boot + 헥사고날, SIM001 §2.4 · §6 동작 설계는 유효)
+  - [x] (2026-11-09) 승인 API 준비: spring-kafka · `r2dbc-postgresql` · shared testFixtures 의존성, `application.yml`에 producer(`acks=all` · idempotence · delivery 10s) · `fds.db.*`, 배포 compose에 DB env · `infra-net` (`aaf8bc3` · `bd5124c`). `EchoWebAdapterTracingTest`는 DB 자동 설정을 빼고 돈다
+  - [x] (2026-11-09) 응답 · 오류 · 검증 결정 (SIM001 §6.1): 200 `{"data":{"txnId","approvedAt"}}`(`status` 없음), 400은 `INVALID_PAYMENT_REQUEST` 하나, 422 유지
+  - [ ] `libs/kernel`에 422 카테고리(`UnprocessableException`) 추가 + `GlobalExceptionHandler.statusOf` (SIM001 §6.1)
+  - [ ] Jenkins Secret file `fds-service-env`에 `FAKEPG_DB` · `DB_USERNAME` · `DB_PASSWORD` 추가 (없으면 compose 전체가 실패한다)
 - [ ] traffic-bot 재구현 (SIM001 §2~§5). domain 모델과 Discord `/echo`까지 있다. `SimulationClock` · `RunRandom` · `IdempotencyKeys`는 `dcadef0`을 참고해 다시 만든다
 - [ ] 쓰지 않게 된 `fds.ktor-app` 플러그인 · 버전 카탈로그의 Ktor 항목 정리
 

@@ -8,7 +8,7 @@
 - [x] 1. 의존성 · 설정: spring-kafka · `r2dbc-postgresql` · shared testFixtures, producer · `fds.db.*`, 배포 compose DB env · `infra-net` (Claude)
 - [x] 2. `libs/kernel` 422 카테고리 `UnprocessableException` + `GlobalExceptionHandler.statusOf` (사용자)
 - [ ] 3. Jenkins Secret file `fds-service-env`에 `FAKEPG_DB` · `DB_USERNAME` · `DB_PASSWORD` 추가. **다음 배포 전에 필수다** (없으면 compose 전체가 실패한다) (사용자)
-- [ ] 4. domain `payment`: 원장 기록 · `EntryType` · `LedgerState`, 같은 키 · 다른 본문 판정, 미래 시각 판정, `approvedAt` 마이크로초 절단, `txnId` ULID(`Clock` · `Random` 주입), `amount > 0`. 테스트 골격은 있다(`fake-pg/domain/src/test` · `testFixtures` `PaymentFixtures`). 테스트가 통과하게 구현한다 (사용자)
+- [x] 4. domain `payment`: 원장 기록 · `EntryType` · `LedgerState`, 같은 키 · 다른 본문 판정, 미래 시각 판정, `approvedAt` 마이크로초 절단, `txnId` ULID(`Clock` · `Random` 주입), `amount > 0`. 테스트 골격은 있다(`fake-pg/domain/src/test` · `testFixtures` `PaymentFixtures`). 테스트가 통과하게 구현한다 (사용자)
 - [ ] 5. `FakePgErrorCode` + 예외 3개(400 · 422 · 503, SIM001 §8.1) (사용자)
 - [ ] 6. persistence: `PaymentLedgerTable`(`toModel` · `assign`) + 조회 · 추가 어댑터. UNIQUE 위반은 `ConstraintViolations.nameOf`로 판별. `PaymentLedgerTableTest`(`TestDatabase.migrated("fake-pg")`) (사용자)
 - [ ] 7. message: 승인 이벤트 발행 포트 + `KafkaTemplate` 어댑터 (ack 대기, key = `userId`, 레코드 timestamp 미지정, envelope `occurredAt = approvedAt`). 기동 시 토픽 검증(`RequiredTopics`). 발행 JSON을 contracts 스냅샷과 비교하는 테스트 (사용자)

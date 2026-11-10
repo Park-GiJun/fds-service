@@ -16,4 +16,5 @@ dependencies {
     runtimeOnly("org.postgresql:r2dbc-postgresql")
 
     testImplementation(testFixtures(project(":libs:shared")))
+    testImplementation(testFixtures(project(":simulation:fake-pg:domain")))
 }

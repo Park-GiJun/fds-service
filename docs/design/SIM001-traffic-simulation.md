@@ -474,7 +474,10 @@ traffic-bot 쪽 클라이언트는 ADR-0013 "구현 스택"대로 `@HttpExchange
 | domain `payment` | 결제 원장(naming §1 `PaymentLedger` · `LedgerEntry` · `EntryType` · `LedgerState`). 한 키의 기록들로 현재 상태 판단, 같은 키 · 다른 본문 판정(§6.1 422), 미래 시각 판정(§2.4), `approvedAt` 마이크로초 절단, `txnId`(ULID) 생성, `amount > 0` 검증 |
 | application | 승인 핸들러가 §6.1 1~5단계를 진행한다. 트랜잭션은 단계마다 `TransactionPort`로 짧게 열고, 발행(4단계)은 트랜잭션 밖이다. UNIQUE 위반이면 1단계부터 최대 3회 다시 읽는다 |
 | outbound 포트 | persistence(원장 조회 · 추가), message(승인 이벤트 발행, ack 대기) |
-| 예외 | `FakePgErrorCode`: `INVALID_PAYMENT_REQUEST` → `ValidationException`(400), `IDEMPOTENCY_KEY_MISMATCH` → `UnprocessableException`(422), `PG_UNAVAILABLE` → `UnavailableException`(503) |
+| 예외 | `FakePgErrorCode`(app `shared/domain/exception`): `INVALID_PAYMENT_REQUEST` → `ValidationException`(400), `IDEMPOTENCY_KEY_MISMATCH` → `UnprocessableException`(422), `PG_UNAVAILABLE` → `UnavailableException`(503) |
+
+- **domain은 HTTP 오류 코드를 모른다.** 값 검증은 `require`(`IllegalArgumentException`)로 하고, 같은 키 · 다른 본문은 예외가 아니라 판정 값(`KeyMismatch`)으로 돌려준다. application 핸들러가 domain을 부르는 곳에서 `IllegalArgumentException`을 `INVALID_PAYMENT_REQUEST`(400)로, `KeyMismatch`를 `IDEMPOTENCY_KEY_MISMATCH`(422)로 바꾼다. 바꾸지 않은 `IllegalArgumentException`은 `GlobalExceptionHandler`에서 500이 되므로 빠뜨리면 안 된다.
+- 기각: domain이 kernel `ValidationException`을 직접 던지는 안. 에러코드 enum(`FakePgErrorCode`)이 app 모듈에 있어서 domain이 참조할 수 없다.
 
 ### 8.2 traffic-bot
 
@@ -517,4 +520,4 @@ traffic-bot 쪽 클라이언트는 ADR-0013 "구현 스택"대로 `@HttpExchange
 
 - 불변 모델은 `data class`, 상태가 바뀌는 것(`UserTrafficModel` · `ApprovalHistoryModel` · `SimulationClock`)은 상태를 `private`으로 둔 `class`다. 사용자별 상태는 작업자 하나만 만지므로 동기화하지 않는다.
 - 거래 한 건(`PaymentModel`)은 보내기 전에 전부 정한다. 재시도는 같은 객체를 다시 보내고 난수를 소비하지 않는다.
-- 검증 실패는 `ValidationException`을 상속한 앱 예외로 던진다 (400, CLAUDE.md 예외 규칙).
+- 검증 실패는 fake-pg와 같다(§8.1): domain은 `require`로 던지고, application 핸들러가 `ValidationException`을 상속한 앱 예외(400)로 바꾼다.

@@ -76,7 +76,7 @@ trim_trailing_whitespace = false
 - 한 핸들러가 command UseCase와 query UseCase를 함께 구현하지 않는다.
 - 핸들러가 하는 일은 **순서 조립**이다: 포트로 읽고 → 도메인에 판단을 맡기고 → 포트로 쓴다. 비즈니스 판단(`if amount > …`)은 domain으로 내린다.
 - 아웃바운드 포트는 애그리거트마다 **Command / Query로 나눈다** (lab 방식): `SpendingProfileCommandCachePort`, `SpendingProfileQueryCachePort`.
-- 포트 시그니처에는 domain 타입과 contracts 값 타입만 쓴다. `ResultRow`, `ConsumerRecord`, `ServerWebExchange`가 보이면 위반이다.
+- 포트 시그니처에는 domain 타입과 contracts 값 타입만 쓴다. `ResultRow`, `ConsumerRecord`, `ServerWebExchange`가 보이면 위반이다. 이 규칙은 인프라 타입을 막는 것이다. 포트의 결과 갈래를 나타내려고 application이 정의한 sealed 결과 타입(예: `LedgerAppendResult`)은 포트 파일에 함께 두고 써도 된다.
 - 결과 DTO는 도메인 모델을 그대로 노출하지 않는다. `companion object { fun from(model): XxxResult }`로 매핑한다.
 
 ### 3.3 infrastructure

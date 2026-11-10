@@ -473,11 +473,31 @@ traffic-bot 쪽 클라이언트는 ADR-0013 "구현 스택"대로 `@HttpExchange
 |---|---|
 | domain `payment` | 결제 원장(naming §1 `PaymentLedger` · `LedgerEntry` · `EntryType` · `LedgerState`). 한 키의 기록들로 현재 상태 판단, 같은 키 · 다른 본문 판정(§6.1 422), 미래 시각 판정(§2.4), `approvedAt` 마이크로초 절단, `txnId`(ULID) 생성, `amount > 0` 검증 |
 | application | 승인 핸들러가 §6.1 1~5단계를 진행한다. 트랜잭션은 단계마다 `TransactionPort`로 짧게 열고, 발행(4단계)은 트랜잭션 밖이다. UNIQUE 위반이면 1단계부터 최대 3회 다시 읽는다 |
-| outbound 포트 | persistence(원장 조회 · 추가), message(승인 이벤트 발행, ack 대기) |
+| outbound 포트 | persistence(원장 조회 · 추가, 아래), message(승인 이벤트 발행, ack 대기) |
 | 예외 | `FakePgErrorCode`(app `shared/domain/exception`): `INVALID_PAYMENT_REQUEST` → `ValidationException`(400), `IDEMPOTENCY_KEY_MISMATCH` → `UnprocessableException`(422), `PG_UNAVAILABLE` → `UnavailableException`(503) |
 
 - **domain은 HTTP 오류 코드를 모른다.** 값 검증은 `require`(`IllegalArgumentException`)로 하고, 같은 키 · 다른 본문은 예외가 아니라 판정 값(`KeyMismatch`)으로 돌려준다. application 핸들러가 domain을 부르는 곳에서 `IllegalArgumentException`을 `INVALID_PAYMENT_REQUEST`(400)로, `KeyMismatch`를 `IDEMPOTENCY_KEY_MISMATCH`(422)로 바꾼다. 바꾸지 않은 `IllegalArgumentException`은 `GlobalExceptionHandler`에서 500이 되므로 빠뜨리면 안 된다.
 - 기각: domain이 kernel `ValidationException`을 직접 던지는 안. 에러코드 enum(`FakePgErrorCode`)이 app 모듈에 있어서 domain이 참조할 수 없다.
+
+**원장 persistence 포트**
+
+| 포트 | 메서드 | 내용 |
+|---|---|---|
+| `PaymentLedgerQueryPersistencePort` | `findByIdempotencyKey(UUID): List<LedgerEntryModel>` | 그 키의 기록 전부. 순서는 보장하지 않는다 (`LedgerState`가 순서에 의존하지 않는다). `LedgerState`는 핸들러가 만든다 |
+| `PaymentLedgerCommandPersistencePort` | `append(LedgerEntryModel): LedgerAppendResult` | 기록 한 줄 추가. `LedgerAppendResult`는 `Appended` / `Conflict` sealed 결과다 |
+
+- **UNIQUE 위반은 예외가 아니라 `Conflict`로 돌려준다.** 어댑터가 `ConstraintViolations.nameOf`로 아래 세 이름이면 `Conflict`, 그 밖의 예외(CHECK 위반 포함)는 다시 던진다. 핸들러는 `Conflict`면 1단계부터 다시 읽고, 3회를 넘으면 503 `PG_UNAVAILABLE`이다.
+
+| 제약 | 언제 | 처리 |
+|---|---|---|
+| `uq_payment_ledger_key_decision` (부분 유니크 인덱스) | 같은 키 `AUTHORIZED` 동시 추가 | `Conflict` |
+| `uq_payment_ledger_key_entry` | 같은 키 `AUTHORIZED` 동시 추가, 같은 키 `PUBLISHED` 동시 추가 | `Conflict` |
+| `uq_payment_ledger_txn_entry` | 다른 키끼리 `txnId` 충돌 (사실상 없음). 다시 읽으면 새 `txnId`로 풀린다 | `Conflict` |
+
+- 같은 키 `AUTHORIZED` 경합은 `key_entry`와 `key_decision`에 함께 걸리고, PostgreSQL이 어느 이름을 보고할지는 정해져 있지 않다. 그래서 세 이름을 모두 같은 처리로 둔다. 테스트도 특정 이름이 아니라 세 이름 중 하나인지를 본다.
+- 어댑터가 `write { }` 안에서 위반을 잡으면 그 트랜잭션은 aborted 상태로 커밋 요청을 받는다. 단계마다 추가가 한 건뿐이라 잃는 것은 없다. `Conflict` 뒤 `write { }`가 정상으로 끝나고 다음 트랜잭션이 동작하는지는 `PaymentLedgerTableTest`에서 확인한다.
+- `Conflict`는 kernel `ConflictException`(409)과 다르다. 밖으로 나가는 응답이 아니라 핸들러 안의 재조회 신호다.
+- 기각: 어댑터가 예외를 던지고 핸들러가 잡는 안 (갈래가 둘인 결과는 sealed로 표현한다, code-convention §3.1). `insertIgnore`(`ON CONFLICT DO NOTHING`)로 행 수를 보는 안 (§6.1의 제약 이름 판별을 유지한다).
 
 ### 8.2 traffic-bot
 

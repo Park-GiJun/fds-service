@@ -10,7 +10,7 @@
 - [ ] 3. Jenkins Secret file `fds-service-env`에 `FAKEPG_DB` · `DB_USERNAME` · `DB_PASSWORD` 추가. **다음 배포 전에 필수다** (없으면 compose 전체가 실패한다) (사용자)
 - [x] 4. domain `payment`: 원장 기록 · `EntryType` · `LedgerState`, 같은 키 · 다른 본문 판정, 미래 시각 판정, `approvedAt` 마이크로초 절단, `txnId` ULID(`Clock` · `Random` 주입), `amount > 0`. 테스트 골격은 있다(`fake-pg/domain/src/test` · `testFixtures` `PaymentFixtures`). 테스트가 통과하게 구현한다 (사용자)
 - [x] 5. `FakePgErrorCode` + 예외 3개(400 · 422 · 503, SIM001 §8.1) (사용자)
-- [ ] 6. persistence: `PaymentLedgerTable`(`toModel` · `assign`) + 조회 · 추가 어댑터. UNIQUE 위반은 `ConstraintViolations.nameOf`로 판별. `PaymentLedgerTableTest`(`TestDatabase.migrated("fake-pg")`) (사용자)
+- [ ] 6. persistence: `PaymentLedgerTable`(`toModel` · `assign`) + 조회 · 추가 어댑터. UNIQUE 위반은 `ConstraintViolations.nameOf`로 판별해 `LedgerAppendResult.Conflict`로 돌려준다 (포트 모양 SIM001 §8.1). `PaymentLedgerTableTest`(`TestDatabase.migrated("fake-pg")`): 왕복, 세 UNIQUE 이름이 `Conflict`가 되는지(부분 인덱스 `uq_payment_ledger_key_decision`에서 `nameOf`가 인덱스 이름을 꺼내는지 포함), `Conflict` 뒤 `write { }`가 정상 종료되고 다음 트랜잭션이 동작하는지 (사용자)
 - [ ] 7. message: 승인 이벤트 발행 포트 + `KafkaTemplate` 어댑터 (ack 대기, key = `userId`, 레코드 timestamp 미지정, envelope `occurredAt = approvedAt`). 기동 시 토픽 검증(`RequiredTopics`). 발행 JSON을 contracts 스냅샷과 비교하는 테스트 (사용자)
 - [ ] 8. application: 승인 핸들러 §6.1 1~5단계. domain의 `IllegalArgumentException` → 400, `KeyMismatch` → 422로 바꾼다(SIM001 §8.1). 단계별 짧은 트랜잭션, 발행은 트랜잭션 밖, UNIQUE 재조회 최대 3회 → 503. 핸들러 테스트(진짜 DB + 발행 대역) (사용자)
 - [ ] 9. web: `POST /v1/payments` WebAdapter + `PaymentDtos`. `Idempotency-Key`는 길이 36을 먼저 보고 `UUID.fromString`. 검사 순서는 §6.1 (사용자)

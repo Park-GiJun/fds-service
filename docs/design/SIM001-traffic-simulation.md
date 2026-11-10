@@ -326,7 +326,7 @@ Discord도 콘솔과 같은 위치다: **§5.1 제어 API의 클라이언트일 
 
 - **응답에 `status` 필드를 두지 않는다.** 항상 승인이고(§6.2) 402도 없어서 정보가 없다. 이전 Ktor 구현의 `status` · `txnId` · `approvedAt` 응답은 대체한다. 봉투는 §6.3 echo와 같은 `libs/shared` `ApiResponse`이고, 오류 본문은 `GlobalExceptionHandler` 형식을 따른다.
 - **400은 `INVALID_PAYMENT_REQUEST` 하나다.** 미래 `simulatedApprovedAt`에 별도 코드를 두지 않고 메시지로 구분한다. 봇은 400이면 어느 경우든 실행을 `FAILED`로 끝내므로(§5.1) 코드를 나눠도 봇의 동작이 같다.
-- **422는 유지한다.** `libs/kernel`의 `DomainException` 카테고리에 422가 없으므로 **422 카테고리(`UnprocessableException`)를 kernel에 추가한다** (`GlobalExceptionHandler.statusOf` 함께). 기각: 409 `ConflictException`으로 바꾸는 안. IETF Idempotency-Key 초안도 같은 키 · 다른 본문을 422로 두고, 409는 같은 키 요청이 처리 중일 때에 쓴다. fake-pg는 실제 PG 흉내라 의미가 맞는 코드를 남긴다.
+- **422는 유지한다.** `libs/kernel`의 `DomainException` 카테고리에 422가 없으므로 **422 카테고리(`UnprocessableException`)를 kernel에 추가한다** (`GlobalExceptionHandler.statusOf` 함께, 2026-11-10 추가함). 기각: 409 `ConflictException`으로 바꾸는 안. IETF Idempotency-Key 초안도 같은 키 · 다른 본문을 422로 두고, 409는 같은 키 요청이 처리 중일 때에 쓴다. fake-pg는 실제 PG 흉내라 의미가 맞는 코드를 남긴다.
 - 검사 순서: 형식 검증 → 원장 조회 · 422 판정 → (새 판정일 때만) 미래 시각 검사.
 
 | 필드 | 규칙 | 근거 |

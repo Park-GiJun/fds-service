@@ -263,7 +263,7 @@ lab-server의 같은 이름 클래스를 **참고만 하고 복사하지 않는�
 - [ ] fake-pg 재구현 (Spring Boot + 헥사고날, SIM001 §2.4 · §6 동작 설계는 유효)
   - [x] (2026-11-09) 승인 API 준비: spring-kafka · `r2dbc-postgresql` · shared testFixtures 의존성, `application.yml`에 producer(`acks=all` · idempotence · delivery 10s) · `fds.db.*`, 배포 compose에 DB env · `infra-net` (`aaf8bc3` · `bd5124c`). `EchoWebAdapterTracingTest`는 DB 자동 설정을 빼고 돈다
   - [x] (2026-11-09) 응답 · 오류 · 검증 결정 (SIM001 §6.1): 200 `{"data":{"txnId","approvedAt"}}`(`status` 없음), 400은 `INVALID_PAYMENT_REQUEST` 하나, 422 유지
-  - [ ] `libs/kernel`에 422 카테고리(`UnprocessableException`) 추가 + `GlobalExceptionHandler.statusOf` (SIM001 §6.1)
+  - [x] (2026-11-10) `libs/kernel`에 422 카테고리(`UnprocessableException`) 추가 + `GlobalExceptionHandler.statusOf` → `UNPROCESSABLE_CONTENT` (SIM001 §6.1). `GlobalExceptionHandlerTest`에 422 케이스
   - [ ] Jenkins Secret file `fds-service-env`에 `FAKEPG_DB` · `DB_USERNAME` · `DB_PASSWORD` 추가 (없으면 compose 전체가 실패한다)
 - [ ] traffic-bot 재구현 (SIM001 §2~§5). domain 모델과 Discord `/echo`까지 있다. `SimulationClock` · `RunRandom` · `IdempotencyKeys`는 `dcadef0`을 참고해 다시 만든다
 - [ ] 쓰지 않게 된 `fds.ktor-app` 플러그인 · 버전 카탈로그의 Ktor 항목 정리

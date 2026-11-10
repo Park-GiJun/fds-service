@@ -126,7 +126,7 @@ DB 접근은 **Exposed DSL 하나**로 한다. 리포지토리 인터페이스, 
 
 - 서비스 예외는 `libs/kernel`의 sealed `DomainException` 카테고리(`Validation` 400, `Unauthorized` 401, `Forbidden` 403, `NotFound` 404,
   `Conflict` 409, `Unprocessable` 422, `Locked` 423, `Unavailable` 503) 중 하나를 상속한다. `RuntimeException`을 직접 상속하지 않는다.
-  `Unprocessable`은 fake-pg의 같은 `Idempotency-Key` · 다른 본문(`IDEMPOTENCY_KEY_MISMATCH`)에 쓴다 (2026-11-09, SIM001 §6.1). kernel 코드 추가 전까지는 문서상 카테고리다.
+  `Unprocessable`은 fake-pg의 같은 `Idempotency-Key` · 다른 본문(`IDEMPOTENCY_KEY_MISMATCH`)에 쓴다 (2026-11-09, SIM001 §6.1). (2026-11-10) kernel `UnprocessableException` · `statusOf` 매핑 추가됨.
 - 에러코드 enum은 서비스마다 하나(`DetectionErrorCode`, `AlertErrorCode`)씩 두고, enum에 HTTP status를 넣지 않는다.
 
 ## 모노레포 구조

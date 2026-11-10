@@ -7,6 +7,7 @@ import com.gijun.fds.kernel.exception.LockedException
 import com.gijun.fds.kernel.exception.NotFoundException
 import com.gijun.fds.kernel.exception.UnauthorizedException
 import com.gijun.fds.kernel.exception.UnavailableException
+import com.gijun.fds.kernel.exception.UnprocessableException
 import com.gijun.fds.kernel.exception.ValidationException
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.http.HttpStatus
@@ -64,6 +65,7 @@ class GlobalExceptionHandler {
                 is ConflictException -> HttpStatus.CONFLICT
                 is LockedException -> HttpStatus.LOCKED
                 is UnavailableException -> HttpStatus.SERVICE_UNAVAILABLE
+                is UnprocessableException -> HttpStatus.UNPROCESSABLE_CONTENT
             }
     }
 }

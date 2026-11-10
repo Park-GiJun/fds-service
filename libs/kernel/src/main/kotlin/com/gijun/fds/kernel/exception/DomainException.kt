@@ -51,3 +51,9 @@ abstract class UnavailableException(
     message: String,
     cause: Throwable? = null,
 ) : DomainException(errorCode, message, cause)
+
+abstract class UnprocessableException(
+    errorCode: ErrorCode,
+    message: String,
+    cause: Throwable? = null,
+) : DomainException(errorCode, message, cause)

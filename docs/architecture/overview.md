@@ -86,12 +86,26 @@ flowchart LR
 | 영속성 | **Exposed 1.5.x DSL** (`exposed-r2dbc`) | `TransactionPort`, 수동 SQL 마이그레이션. [ADR-0006](../adr/0006-persistence-exposed-r2dbc.md) |
 | Kafka | `spring-kafka` (Reactor Kafka 미사용, lab-server와 동일) | 수동 ack, concurrency ≤ 파티션 수, 키 `userId`, String + JSON. [ADR-0007](../adr/0007-event-schema-format.md), [ADR-0009](../adr/0009-kafka-client.md) |
 | 캐시/상태 | Redis: **Redisson** / 로컬: **Caffeine** | 프로필 저장소. Lua 미사용, `RBatch` 원자 모드로 갱신. Caffeine은 읽기 위주 데이터만. [ADR-0010](../adr/0010-redis-client.md) |
-| 시뮬레이터 | Spring Boot 4.1 WebFlux + 헥사고날 | [ADR-0013](../adr/0013-spring-hexagonal-for-simulation.md), [ADR-0016](../adr/0016-back-to-spring-for-simulation.md) (2026-11-02, Rust에서 복귀) |
-| 시뮬레이션 콘솔 | React + Vite + TypeScript (npm, Gradle 밖) | 봇 제어 API 클라이언트. [ADR-0002 개정](../adr/0002-ktor-for-simulation.md) |
+| 시뮬레이터 | Spring Boot 4.1 WebFlux + 헥사고날 | [ADR-0013](../adr/0013-spring-hexagonal-for-simulation.md), [ADR-0016](../adr/0016-back-to-spring-for-simulation.md) |
+| 봇 제어 화면 | `lab-server` FDS 탭 (이 저장소 밖) | 봇 제어 API 클라이언트일 뿐이다. [SIM001 §5.4](../design/SIM001-traffic-simulation.md) |
 | 디스커버리/설정 | **Config Server · 디스커버리 없음**: 앱 yml + env, 공통 설정은 `libs/shared`의 `fds-common.yml`, 고정 URL `fds.services.<svc>.url` | N100 메모리 예산 주의. [ADR-0008](../adr/0008-homeserver-infra.md), [ADR-0014](../adr/0014-no-service-discovery.md), [ADR-0017](../adr/0017-no-config-server.md) |
-| 관측 | Micrometer Tracing(OTel bridge) + OTLP, 로그는 stdout JSON. 저장 · 화면은 lab-server Grafana · Loki · Tempo | Pinpoint 미사용 (2026-11-07). 코루틴 경계 trace 연속성은 S1에서 확인 (§7). [ADR-0018](../adr/0018-grafana-observability.md) |
+| 관측 | Micrometer Tracing(OTel bridge) + OTLP, 로그는 stdout JSON. 저장 · 화면은 lab-server Grafana · Loki · Tempo | Pinpoint 미사용. 코루틴 경계 trace 연속성은 S1에서 확인 (§7). [ADR-0018](../adr/0018-grafana-observability.md) |
 | 테스트 | Kotest(+ property) / MockK, embedded-postgres, Testcontainers(Redis/Kafka), Konsist | JUnit Platform 위에서 실행. [컨벤션 §9](../conventions/code-convention.md) |
 | 포매팅 | ktlint (`ktlint_official`, Spotless) + `.editorconfig` | [컨벤션 §1](../conventions/code-convention.md) |
+
+**버전 제약.** 버전 값의 정본은 `gradle/libs.versions.toml`이다. 아래는 값만 보고는 알 수 없는, 올릴 때 지켜야 할 제약이다.
+
+| 항목 | 제약 |
+|---|---|
+| Kotlin | 2.3 라인을 유지한다 (ADR-0001). Boot BOM 관리값과 맞춘다 |
+| Gradle | KGP 공식 지원 범위 안에서 고른다. KGP 2.3.20~2.3.21은 Gradle 9.3.0까지라 9.3.x를 쓴다. JDK 25는 `gradle-daemon-jvm.properties`로 고정한다 |
+| Exposed | 1.5.x (ADR-0006). 올리려면 ADR부터 고친다 |
+| kotlinx-coroutines | Exposed가 Boot BOM보다 높은 버전을 요구한다. `fds.spring-service` 플러그인이 `kotlin-coroutines.version`을 덮어쓴다. 어긋나면 첫 쿼리에서 `NoSuchMethodError`가 난다 |
+| Jackson 3 · r2dbc-postgresql · spring-kafka · Caffeine · Testcontainers | Boot BOM 값을 따른다. BOM 밖 모듈도 같은 값으로 맞춘다 |
+| Redisson | starter 기본 의존이 `redisson-spring-data-41`인지 확인한다 (ADR-0010) |
+| Kotest | runner · property · `kotest-extensions-spring`을 같은 버전으로 둔다 |
+| JDA | 음성을 쓰지 않으므로 `club.minnced:opus-java`를 뺀다 |
+| Spring Boot | 4.2 GA가 나오면 업그레이드 PR을 따로 연다 |
 
 ## 5. 서비스 내부 구조: Hexagonal
 

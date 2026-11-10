@@ -267,6 +267,7 @@ FDS는 외부 식별자(`userId`, `txnId`)를 **불투명 문자열**로 다룬�
 | ADR | `docs/adr/<4자리>-<kebab-제목>.md` | `0009-kafka-client.md` |
 | 기능 설계 | `docs/design/F<3자리>-<kebab-제목>.md` | `F001-amount-anomaly-detection.md` |
 | 시뮬레이션 설계 | `docs/design/SIM<3자리>-<kebab-제목>.md` (FDS 바깥 시스템) | `SIM001-traffic-simulation.md` |
-| 마일스톤 | `docs/plan/M<n>-<kebab>.md` | `M0-bootstrap.md` |
+| 마일스톤 | `docs/plan/M<n>-<kebab>.md` (목표 · DoD · 단계 순서) | `M0-bootstrap.md` |
+| 단계 파일 | `docs/plan/M<n>/<NN>-<kebab>.md` (step by step 체크박스) | `M0/01-fake-pg-approval.md` |
 | 브랜치 (PR을 쓸 때) | `<type>/<scope>-<kebab-요약>` | `feat/detection-service-amount-rule` |
 | 커밋 | `<type>[<scope>] : <한국어 요약>` (`/commit`) | |

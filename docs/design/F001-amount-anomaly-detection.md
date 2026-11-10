@@ -224,7 +224,7 @@ CREATE INDEX idx_evaluation_user_approved_at ON evaluation (user_id, approved_at
 CREATE INDEX idx_evaluation_txn_id ON evaluation (txn_id);   -- 레이블 반영 경로가 txn_id만으로 조회 (ADR-0011)
 ```
 
-> **설계 수정 (2026-10-16)**: 초안은 `txn_id PRIMARY KEY` + `PARTITION BY RANGE (approved_at)`이었는데, PostgreSQL은 파티션 표의 PK·UNIQUE에 파티션 키가 없으면 **표 생성 자체를 거부**한다. 그래서 PK를 `(txn_id, approved_at)`로 바꿨다.
+> **PK가 `(txn_id, approved_at)`인 이유**: PostgreSQL은 파티션 표의 PK·UNIQUE에 파티션 키가 없으면 **표 생성 자체를 거부**한다. `txn_id` 단독 PK는 만들 수 없다.
 > upsert는 `ON CONFLICT (txn_id, approved_at)`로 한다. 월 파티션은 미리 만들어 둔다 (다음 달 파티션 생성 작업을 M5 운영 항목으로 둔다). 시뮬레이션은 90일 전부터 거래를 넣으므로 `T0 − 90일 − 1개월`부터 만든다. **DEFAULT 파티션은 두지 않는다** ([SIM001 §2](SIM001-traffic-simulation.md#2-시뮬레이션-시계와-콜드스타트)).
 
 모든 거래를 남기는 이유는 세 가지다: ① 오탐/미탐 분석 ② 임계값을 바꿨을 때 과거 데이터로 replay ③ Redis 재구성.
@@ -311,7 +311,7 @@ CREATE TABLE event_outbox (
 CREATE INDEX idx_event_outbox_status_id ON event_outbox (status, id);
 ```
 
-**케이스 병합 (cooldown) 판정 — Redis 없이 DB로 한다 (2026-10-18 결정)**
+**케이스 병합 (cooldown) 판정 — Redis 없이 DB로 한다**
 
 - 병합 키는 `(user_id, primary_rule_id)`다. 알림 하나는 대표 룰 하나의 케이스에만 들어간다.
 - 같은 키의 `status = OPEN`이고 `last_alert_at ≥ approvedAt − cooldown` 인 케이스가 있으면 그 케이스에 붙이고 `last_alert_at`, `severity`(최대값)를 갱신한다. 없으면 새 케이스를 연다.
@@ -319,7 +319,7 @@ CREATE INDEX idx_event_outbox_status_id ON event_outbox (status, id);
 - 조회와 insert/update는 알림 저장과 같은 `TransactionPort.write { }` 안에서 한다. `fds.alert.raised.v1`의 key가 `userId`라 같은 사용자의 알림은 한 consumer가 직렬로 처리하므로 케이스가 이중으로 열리지 않는다.
 - cooldown 길이는 `fds.alert.cooldown-minutes`(기본 10)로 받는다.
 
-> **설계 수정 (2026-10-16)**: 케이스 상태와 레이블을 분리했다. 초안의 `status = CONFIRMED_FRAUD | LEGIT`는 "닫혔는가"와 "정답이 무엇인가"를 한 컬럼에 섞어서, 용어집의 레이블(`FRAUD`/`LEGIT`)과 이름이 어긋났다.
+> **케이스 상태와 레이블은 따로 둔다.** `status`는 "닫혔는가", `label`은 "정답이 무엇인가"다. 한 컬럼(`CONFIRMED_FRAUD | LEGIT`)에 섞으면 용어집의 레이블(`FRAUD`/`LEGIT`)과 이름이 어긋난다.
 
 ## 7. 이벤트 계약
 
@@ -429,14 +429,8 @@ Redis(4)를 DB(5)보다 먼저 한다. 반대면 5 직후 장애 시 재처리�
 | # | 항목 | 상태 |
 |---|---|---|
 | 1 | 알림 adapter (Slack / Discord / ...) | 미정. Port + Logging adapter로 시작 |
-| 2 | ~~동기 호출 클라이언트~~ | 결정됨: OpenFeign 미사용 ([ADR-0003](../adr/0003-sync-inter-service-client.md)) |
-| 3 | ~~이벤트 직렬화~~ | 결정됨: String + JSON envelope ([ADR-0007](../adr/0007-event-schema-format.md)) |
 | 4 | Pending 거래 자동 승격 정책 | M5 |
 | 5 | 임계값(k, Z_TH, FLOOR) 초기값의 타당성 | M4 리포트로 보정 |
-| 6 | ~~Pinpoint 첫 연동~~ (2026-11-07) Pinpoint 대신 Micrometer Tracing + Tempo ([ADR-0018](../adr/0018-grafana-observability.md)). coroutine · Kafka trace 연속성 | M0 스파이크 S1 · S5에서 확인 |
-| 7 | ~~케이스 병합 키~~ | 결정됨 (2026-10-18): 사용자 + 대표 룰(`primaryRuleId`), cooldown은 DB로 판정 (§6.3, §7.2) |
-| 8 | ~~레이블 반영과 거래 평가의 동시 갱신~~ | 결정됨 (2026-10-18): snapshot 비의존 멱등 명령 + 레이블 경로 순서 규칙 ([ADR-0011](../adr/0011-commutative-profile-update.md)) |
-| 9 | ~~pending TTL 만료 뒤의 LEGIT 레이블~~ | 결정됨 (2026-10-18): pending의 정본은 evaluation. Redis TTL은 정리용 ([ADR-0011](../adr/0011-commutative-profile-update.md)) |
-| 10 | ~~ruleSetVersion 증가 방식~~ | 결정됨 (2026-10-18): `fds.rules.version`을 사람이 올리고 `rule_set` 대장이 해시로 검증 ([ADR-0012](../adr/0012-rule-set-version.md)) |
-| 11 | ~~시뮬레이션 콜드스타트~~ | 결정됨 (2026-10-18): 봇 가상 시계가 `T0 − 90일`에서 출발해 현재를 따라잡고 실시간으로 전환 ([SIM001 §2](SIM001-traffic-simulation.md#2-시뮬레이션-시계와-콜드스타트)) |
-| 12 | ~~품질 리포트 위치~~ | 결정됨 (2026-10-18): 일회성 CLI 모듈 `simulation/quality-report`가 정답 토픽과 `fds.alert.raised.v1`을 읽어 채점 ([SIM001 §7](SIM001-traffic-simulation.md#7-품질-리포트)). 실행 간 초기화: 품질 실행은 로컬 compose `down -v`, 홈서버는 보조 스크립트 |
+| 6 | coroutine · Kafka trace 연속성 (Micrometer Tracing + Tempo, [ADR-0018](../adr/0018-grafana-observability.md)) | M0 스파이크 S5에서 확인 |
+
+번호는 다른 문서가 참조하므로 바꾸지 않는다. 결정된 항목(동기 호출 클라이언트, 이벤트 직렬화, 케이스 병합 키, 레이블 반영 동시 갱신, pending TTL, ruleSetVersion, 시뮬레이션 콜드스타트, 품질 리포트 위치)은 본문 · ADR-0003 · 0007 · 0011 · 0012 · SIM001 §2 · §7에 있다.

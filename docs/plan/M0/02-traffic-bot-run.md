@@ -1,0 +1,32 @@
+# M0-02. traffic-bot 시나리오 실행
+
+> 근거: [SIM001 §2~§5 · §8.2](../../design/SIM001-traffic-simulation.md). 선행: [01](01-fake-pg-approval.md).
+> 끝나면: 종단 확인 3단계(Discord `/sim run <시나리오>` → 봇이 거래열을 fake-pg에 보내고 따라잡기 후 끝난다. 실행 중 두 번째 요청은 대기열에 쌓인다)가 닫힌다.
+> 순서: fake-pg 마무리 → 봇 제어 API → Discord 제어 → 봇 제어 화면.
+
+이미 있는 것: Discord `/echo` · `/carry`, `POST /api/sim/echo`, domain 모델 일부.
+
+## 단계
+
+- [ ] 1. domain: `SimulationClock` · `RunRandom` · `IdempotencyKeys`(`dcadef0` 참고)와 persona · user · scenario · payment · run 모델 (SIM001 §8.2). 같은 seed → 같은 거래열 테스트 (사용자)
+- [ ] 2. 봇 제어 API 필드 이름 확정: SIM001 §5.1 필드 표에서 시작하고, 다르게 정하면 `lab-server` `FdsPage.kt`도 고친다 (사용자 결정, Claude 문서)
+- [ ] 3. §5.6 미결 중 이 단계에 필요한 것부터 정한다: §5.1 전체 명세 실행과의 관계, 시나리오 실행 HTTP 경로, 채팅 adapter 3초 응답 제한 (사용자 결정, Claude 문서)
+- [ ] 4. 실행 제어 핸들러: 실행 하나 보장, 대기열(`RunQueue`) 넣기 · 꺼내기 · 취소를 원자적으로, 상한 초과 409, 상태 전이 (§5.1 · §5.6) (사용자)
+- [ ] 5. 거래 생성 · 전송 핸들러: 따라잡기, 사용자별 순서(§2.5), 처리량 상한, 작업자, 503 · timeout 같은 키 재시도, 재시도 소진 · 400 · 422 → `FAILED` (§2 · §5.1) (사용자)
+- [ ] 6. 정답(`sim.ground-truth.recorded.v1`) · 실행 명세(`sim.run.started.v1`) 발행 포트 + 어댑터 (§4.2 · §5.3) (사용자)
+- [ ] 7. 제어 API web: `GET /api/sim/runs/current` 등 3에서 정한 경로 (§5.1) (사용자)
+- [ ] 8. Discord `run` · `status` · `cancel` 명령 (§5.5 · §5.6). adapter는 커맨드로 바꿔 UseCase만 부른다 (사용자)
+- [ ] 9. 종단 확인 3단계 (사용자 실행, Claude 기록)
+- [ ] 10. 봇 제어 공개 경로 결정: SSH 터널 유지 / 중계 + 관리자 전용 + rate 상한 / 로그인만 (SIM001 §5.2) (사용자 결정)
+- [ ] 11. 봇 배포: dashboard가 닿는 Docker 네트워크, `lab-server` Secret에 `TRAFFIC_BOT_URL` (10에 따라) (사용자)
+- [ ] 12. 봇 제어 화면 종단 확인 (SIM001 §5.4, `lab-server` 작업)
+- [ ] 13. Slack adapter (`inbound/slack`). 연결 방식 · 라이브러리 · env 이름을 먼저 정한다 (SIM001 §5.6 미결)
+
+## 확인 기준
+
+이전 구현(seed 42, 사용자 200, 90일 따라잡기, 로컬)에서 통과한 것을 비교 기준으로 쓴다.
+
+- 승인 12,067건, 정답과 거래가 1:1, 원장 `AUTHORIZED` 수 = `PUBLISHED` 수
+- 사용자별 파티션 고정, 사용자별 `approvedAt` 역전 0
+- `SPIKE_10X` 금액이 직전 90일 최대치의 8.2~12.3배
+- 관찰: 따라잡기 처리량이 약 150 tps였다(설정 500, Windows 로컬). 사용자 1만 명이면 1시간이 넘는다. 시나리오 실행 기본 1천 명(§5.6)이면 약 7분이다

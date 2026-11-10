@@ -18,7 +18,7 @@
 | `docs/design/F001-amount-anomaly-detection.md` | 금액 이상 탐지: 룰, 데이터, 이벤트 계약, 장애 시 동작 |
 | `docs/adr/` | 되돌리기 어려운 결정 (스택, 경계, 데이터 소유, 메시지 계약) |
 | `docs/design/SIM001-traffic-simulation.md` | 시뮬레이션(봇·fake-pg): 가상 시계, 콜드스타트, 페르소나·시나리오 |
-| `docs/plan/` | 마일스톤 체크리스트 |
+| `docs/plan/` | 마일스톤(목표 · DoD · 단계 순서)과 단계 파일(`M<n>/<NN>-*.md`, step by step 체크박스). **진행 상황은 여기에만 적는다** |
 | **`docs/conventions/naming-convention.md`** | **네이밍 정본 + 도메인 용어집**: 코드, Gradle, DB, 토픽, Redis 키, API, 설정, 지표, ID 형식 |
 | **`docs/conventions/code-convention.md`** | **코드 컨벤션 정본**: 포매팅(ktlint), 레이어별 규칙, 코루틴, 예외, 로깅, 테스트(Kotest) |
 
@@ -126,7 +126,7 @@ DB 접근은 **Exposed DSL 하나**로 한다. 리포지토리 인터페이스, 
 
 - 서비스 예외는 `libs/kernel`의 sealed `DomainException` 카테고리(`Validation` 400, `Unauthorized` 401, `Forbidden` 403, `NotFound` 404,
   `Conflict` 409, `Unprocessable` 422, `Locked` 423, `Unavailable` 503) 중 하나를 상속한다. `RuntimeException`을 직접 상속하지 않는다.
-  `Unprocessable`은 fake-pg의 같은 `Idempotency-Key` · 다른 본문(`IDEMPOTENCY_KEY_MISMATCH`)에 쓴다 (2026-11-09, SIM001 §6.1). (2026-11-10) kernel `UnprocessableException` · `statusOf` 매핑 추가됨.
+  `Unprocessable`은 fake-pg의 같은 `Idempotency-Key` · 다른 본문(`IDEMPOTENCY_KEY_MISMATCH`)에 쓴다 (SIM001 §6.1).
 - 에러코드 enum은 서비스마다 하나(`DetectionErrorCode`, `AlertErrorCode`)씩 두고, enum에 HTTP status를 넣지 않는다.
 
 ## 모노레포 구조
@@ -246,5 +246,6 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 ## 문서 규칙
 
 - 되돌리기 어려운 결정(스택, 경계, 데이터 소유권, 메시지 계약)은 `docs/adr/`에 ADR로 남긴다. 상태는 `Proposed → Accepted → Superseded/Deprecated`.
-- 기능 설계는 `docs/design/F{번호}-{slug}.md`, 마일스톤 계획은 `docs/plan/`에 둔다.
+- 기능 설계는 `docs/design/F{번호}-{slug}.md`, 마일스톤 계획은 `docs/plan/M<n>-<slug>.md`(목표 · DoD · 단계 순서)와 단계 파일 `docs/plan/M<n>/<NN>-<slug>.md`(step by step 체크박스)에 둔다.
+- **설계 문서(design · ADR 본문 · conventions · overview)는 완성형으로 둔다.** 정해진 최종 모습만 적고 "(날짜) 추가함" · "아직 구현 전" 같은 진행 메모를 넣지 않는다. 진행 상황은 단계 파일에만 적고, 단계를 끝내면 그 파일의 체크만 고친다. 결정 이력은 ADR · git · `history/`에 있다.
 - 룰 임계값을 바꾸는 PR에는 품질 리포트(시나리오별 precision/recall)의 before/after를 첨부한다.

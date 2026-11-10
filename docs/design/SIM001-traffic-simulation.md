@@ -1,20 +1,21 @@
 # SIM001. 트래픽 시뮬레이션 (traffic-bot · fake-pg)
 
-> 상태: Draft · 작성: 2026-10-18 · 관련: [F001 §9](F001-amount-anomaly-detection.md#9-품질-측정-봇-ground-truth), [ADR-0002](../adr/0002-ktor-for-simulation.md) · [ADR-0013](../adr/0013-spring-hexagonal-for-simulation.md) · [ADR-0016](../adr/0016-back-to-spring-for-simulation.md)
+> 상태: Draft · 작성: 2026-10-18 · 관련: [F001 §9](F001-amount-anomaly-detection.md#9-품질-측정-봇-ground-truth), [ADR-0013](../adr/0013-spring-hexagonal-for-simulation.md) · [ADR-0016](../adr/0016-back-to-spring-for-simulation.md)
 
 FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 문서의 어떤 사정도 알면 안 된다. **FDS 코드에 시뮬레이션 전용 분기를 넣지 않는다.**
+이 문서는 정해진 최종 모습만 담는다. 구현 진행은 [docs/plan/](../plan/)에, 결정 이력은 ADR과 git에 있다.
 
 ## 1. 범위
 
 | 절 | 내용 | 상태 |
 |---|---|---|
-| §2 | 시뮬레이션 시계와 콜드스타트 (따라잡기 구간) | **결정됨** (2026-10-18) |
-| §3 | 페르소나와 금액 분포 | **결정됨** (2026-10-18, 채널 · 국가 · 카드는 2026-10-26) |
-| §4 | 시나리오 주입과 정답 발행 시점 (시나리오 목록은 F001 §9) | **결정됨** (2026-10-18, 대상 배정 · `LEGIT_BIG_PURCHASE` 금액은 2026-10-26) |
-| §5 | 제어 API, 실행 명세(`sim.run.started.v1`), 시뮬레이션 콘솔(§5.4), 채팅 제어 클라이언트(§5.5), 시나리오 실행과 대기열(§5.6) | **결정됨** (2026-10-18, 콘솔은 2026-10-20, 실시간 트래픽 · 현재 실행 조회 · 실패 처리는 2026-10-26, Discord는 2026-10-27, Slack · 시나리오 실행 · 대기열 · 실행 간 userId 분리는 2026-10-30). §5.6 미결 표가 남아 있다 |
-| §6 | fake-pg 결제 API, 승인–발행 정합성 (장애 주입 없음, §6.2) | **결정됨** (2026-10-18, 2026-10-19 원장식으로 변경, 2026-10-23 장애 주입 제거, 2026-11-09 응답 · 오류 · 검증 · 설정) |
-| §7 | 품질 리포트 (`simulation/quality-report`), 실행 간 FDS 상태 초기화 | **결정됨** (2026-10-18, 시나리오 실행의 userId 분리는 2026-10-30) |
-| §8 | 시뮬레이션 앱 내부 구조 (헥사고날 대신 가벼운 레이어) | **Superseded** (2026-10-27, ADR-0013: Spring Boot + 헥사고날. 2026-11-03 구현 스택 확정: shared · spring-kafka · `@HttpExchange`) |
+| §2 | 시뮬레이션 시계와 콜드스타트 (따라잡기 구간) | 결정됨 |
+| §3 | 페르소나와 금액 분포 | 결정됨 |
+| §4 | 시나리오 주입과 정답 발행 시점 (시나리오 목록은 F001 §9) | 결정됨 |
+| §5 | 제어 API, 실행 명세(`sim.run.started.v1`), 봇 제어 화면(§5.4), 채팅 제어 클라이언트(§5.5), 시나리오 실행과 대기열(§5.6) | 결정됨. §5.2 공개 경로와 §5.6 미결 표가 남아 있다 |
+| §6 | fake-pg 결제 API, 승인–발행 정합성 (장애 주입 없음, §6.2) | 결정됨 |
+| §7 | 품질 리포트 (`simulation/quality-report`), 실행 간 FDS 상태 초기화 | 결정됨 |
+| §8 | 시뮬레이션 앱 내부 구조 (헥사고날, ADR-0013) | 결정됨 |
 
 ## 2. 시뮬레이션 시계와 콜드스타트
 
@@ -35,13 +36,13 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 - 가상 시계는 **절대 벽시계를 앞지르지 않는다.** 미래의 `approvedAt`은 만들지 않는다.
 - 시나리오(`SPIKE_10X`, `DRIFT`, `COLD_LARGE` …)는 따라잡기 구간에도 주입한다. 4주짜리 `DRIFT`도 따라잡기 동안 끝난다.
 - 규모 감: 사용자 1만 명 × 90일 60건 = 60만 건. 500 TPS면 약 20분이다. 이 구간이 그대로 버스트 부하 테스트 역할도 한다.
-- **`REALTIME` 구간의 거래 (2026-10-26)**: 거래 수는 rate(`tps`)가 정한다. 거래마다 사용자를 **균등 무작위**로 고르고, 금액은 그 사용자의 페르소나 분포(§3.1)에서 뽑는다. 페르소나의 하루 λ는 따라잡기 구간에서만 쓴다. λ대로 두면 1만 명 × 약 0.7건/일 ≈ 0.08 tps라 실시간 부하 · 지연 측정이 되지 않는다. 같은 사용자 순서 규칙(§2.5)은 그대로 지키고, `DRIFT` 대상은 4주차 배수를 유지한다. 계획 주입은 없고 즉석 주입(§5.1)만 받는다. 이 구간은 재현 대상이 아니므로(§2.3) 사용자 선택 난수는 따라잡기 구간의 사용자별 난수와 섞지 않는다.
+- **`REALTIME` 구간의 거래**: 거래 수는 rate(`tps`)가 정한다. 거래마다 사용자를 **균등 무작위**로 고르고, 금액은 그 사용자의 페르소나 분포(§3.1)에서 뽑는다. 페르소나의 하루 λ는 따라잡기 구간에서만 쓴다. λ대로 두면 1만 명 × 약 0.7건/일 ≈ 0.08 tps라 실시간 부하 · 지연 측정이 되지 않는다. 같은 사용자 순서 규칙(§2.5)은 그대로 지키고, `DRIFT` 대상은 4주차 배수를 유지한다. 계획 주입은 없고 즉석 주입(§5.1)만 받는다. 이 구간은 재현 대상이 아니므로(§2.3) 사용자 선택 난수는 따라잡기 구간의 사용자별 난수와 섞지 않는다.
 
 ### 2.3 재현성
 - 봇 입력은 `seed`와 `T0`다. 같은 seed면 따라잡기 구간의 거래열은 **`T0`만큼 평행 이동한 것과 같다**(상대 시각이 같다).
 - FDS의 판정은 상대 시각(`approvedAt − W`, `spanDays`, cooldown)에만 기대므로, 따라잡기 구간의 판정과 품질 리포트는 실행마다 같다.
 - `REALTIME` 구간은 벽시계에 묶여 있어 재현 대상이 아니다. **품질 리포트의 기준 구간은 `CATCH_UP`이다.**
-- (2026-10-30) 시나리오 실행(§5.6)은 userId에 실행마다 다른 `runKey`가 들어간다. 같은 seed면 거래열은 userId의 `runKey`만 다르다. 난수는 사용자 번호로 파생하고 **`runKey`로 파생하지 않는다.**
+- 시나리오 실행(§5.6)은 userId에 실행마다 다른 `runKey`가 들어간다. 같은 seed면 거래열은 userId의 `runKey`만 다르다. 난수는 사용자 번호로 파생하고 **`runKey`로 파생하지 않는다.**
 
 ### 2.4 fake-pg 계약
 - 결제 요청에 선택 필드 `simulatedApprovedAt`을 둔다. 있으면 fake-pg는 그 값을 `approvedAt`으로 쓰고, 없으면 자기 시계를 쓴다. 봇은 `CATCH_UP` 구간에서만 이 필드를 보낸다.
@@ -99,7 +100,7 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 - 기본 비율 `30 / 40 / 15 / 15`, 사용자 1만 명. 금액은 **100원 단위로 반올림**하고 최소 100원이다.
 - 사용자 등장: 95%는 `T0 − 90일`부터 있다. **5%는 따라잡기 구간 중간에 "신규 가입"으로 등장**한다 (`COLD_LARGE` 대상).
 - `userId`·`merchantId` 형식은 naming §10을 따른다. 가맹점·MCC는 페르소나별 가중치로 뽑는다 (탐지에는 쓰지 않는다).
-- (2026-10-26) 국가는 `KR`로 고정한다. 채널(`ONLINE`/`OFFLINE`)은 페르소나별 `ONLINE` 비율로 뽑는다: `STUDENT` 70% · `OFFICE_WORKER` 50% · `HIGH_SPENDER` 40% · `SUBSCRIBER` 100%. 카드는 사용자당 하나(`****-****-****-<4자리>`)를 사용자 난수로 만든다. 셋 다 탐지에 쓰지 않으므로 실행 명세에 싣지 않는다.
+- 국가는 `KR`로 고정한다. 채널(`ONLINE`/`OFFLINE`)은 페르소나별 `ONLINE` 비율로 뽑는다: `STUDENT` 70% · `OFFICE_WORKER` 50% · `HIGH_SPENDER` 40% · `SUBSCRIBER` 100%. 카드는 사용자당 하나(`****-****-****-<4자리>`)를 사용자 난수로 만든다. 셋 다 탐지에 쓰지 않으므로 실행 명세에 싣지 않는다.
 
 ### 3.2 파라미터 위치
 - 기본값은 봇 `application.yml`(`sim.personas.<name>.median-krw` / `sigma` / `daily-rate`, `sim.persona-mix`)에 둔다.
@@ -122,14 +123,14 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 - **`SPIKE_10X` · `LEGIT_BIG_PURCHASE` · `COLD_LARGE`는 계획된 시각에 거래를 하나 더 만든다.** 기존 거래를 바꾸는 방식은 계획 시각 뒤에 그 사용자 거래가 없으면 주입이 사라진다.
   - `SPIKE_10X`는 따라잡기 21일째부터 끝나기 2일 전 사이에 계획한다. 계획 시각에 자격이 없으면 자격을 갖춘 다음 거래 때 넣는다. 거절·실패하면 다시 넣는다.
   - `COLD_LARGE`는 가입 후 3일 안에 넣되, 그보다 먼저 5번째 거래가 오면 그 거래를 대신한다.
-- `SPIKE_10X` 금액에는 하한을 두지 않는다 (2026-10-19 결정). `STUDENT`는 최대치가 약 2.5만 원이라 spike 상당수가 F001 `FLOOR`(30만 원) 아래로 떨어지고, 정답은 그대로 `expectedAnomaly = true`라 FN으로 잡힌다. 리포트는 이 몫을 FLOOR가 놓치는 소액 급증으로 읽는다. 짧은 시간에 여러 번 나눠 결제하는 패턴은 건별 금액 룰의 범위가 아니고 F002(velocity) 시나리오로 다룬다 (F001 §1.2).
+- `SPIKE_10X` 금액에는 하한을 두지 않는다. `STUDENT`는 최대치가 약 2.5만 원이라 spike 상당수가 F001 `FLOOR`(30만 원) 아래로 떨어지고, 정답은 그대로 `expectedAnomaly = true`라 FN으로 잡힌다. 리포트는 이 몫을 FLOOR가 놓치는 소액 급증으로 읽는다. 짧은 시간에 여러 번 나눠 결제하는 패턴은 건별 금액 룰의 범위가 아니고 F002(velocity) 시나리오로 다룬다 (F001 §1.2).
 - `SPIKE_10X`·`COLD_LARGE` 거래는 **봇의 자격·최대치 계산 이력에서 뺀다** (FDS가 PENDING으로 baseline에서 빼는 것과 같다). 넣으면 다음 spike가 부풀려진 최대치로 계산된다.
 - `DRIFT`는 시작 후 1~4주차에 금액을 ×1.1, ×1.21, ×1.331, ×1.4641로 올린다. 4주가 끝난 뒤에는 4주차 수준을 유지하고 `NORMAL`로 표시한다. 시작 시각은 따라잡기 14일째부터 끝나기 28일 전 사이에 뽑는다.
-- **대상 배정 (2026-10-26)**: 한 사용자에게는 시나리오를 **하나만** 배정한다 (비복원 추출). 시나리오끼리 원인이 섞이면 리포트에서 FN · FP를 한 시나리오로 돌릴 수 없다.
+- **대상 배정**: 한 사용자에게는 시나리오를 **하나만** 배정한다 (비복원 추출). 시나리오끼리 원인이 섞이면 리포트에서 FN · FP를 한 시나리오로 돌릴 수 없다.
   - 사용자 집단(`UserCohort`)은 `REGULAR`(처음부터 있음) · `NEW_JOINER`(따라잡기 중간 가입) · `DRIFT`다. `COLD_LARGE`는 `NEW_JOINER`에서, 나머지 시나리오는 `REGULAR`에서만 뽑는다.
   - `DRIFT` 집단은 `OFFICE_WORKER` `REGULAR` 사용자에서 먼저 뽑고, `SPIKE_10X`는 남은 `STUDENT` · `OFFICE_WORKER` `REGULAR`에서 뽑는다. 수량 검증(400)도 이 차감 뒤의 집단 크기로 한다.
   - 계획 단계는 `Scenario.entries` 순서로 돈다. 요청 본문 맵의 순서대로 돌면 같은 seed에서도 난수 소비 순서가 바뀐다.
-- `LEGIT_BIG_PURCHASE` 금액 (2026-10-26): log-normal 중앙값 1,000,000원 · σ 0.15 (대략 75만~135만 원), 100원 단위. `SPIKE_10X`의 8~15배처럼 이 문서에 고정하고 설정으로 빼지 않는다.
+- `LEGIT_BIG_PURCHASE` 금액: log-normal 중앙값 1,000,000원 · σ 0.15 (대략 75만~135만 원), 100원 단위. `SPIKE_10X`의 8~15배처럼 이 문서에 고정하고 설정으로 빼지 않는다.
 - 시나리오 목록과 기대 결과는 F001 §9가 정본이다. 여기서는 주입 방법만 정한다.
 
 ### 4.2 정답 발행 시점
@@ -148,12 +149,10 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 | `PATCH /api/sim/runs/{runId}/rate` | 실시간 구간 rate 변경 |
 | `POST /api/sim/runs/{runId}/injections` | 실시간 구간 즉석 주입 (데모용). 정답도 발행한다 |
 | `POST /api/sim/runs/{runId}/stop` | 정지 |
-| `GET /api/sim/runs/current` | 지금 메모리에 있는 실행(도는 중이거나 마지막에 끝난 것) 하나. 없으면 404. 콘솔이 화면을 다시 띄울 때 `runId` 없이 다시 읽는 용도다 (§5.4, 2026-10-26) |
-| `POST /api/sim/echo` | 연결 확인용 (2026-11-02). 본문 `{"message": "..."}`을 그대로 돌려준다. Discord `/echo`와 같은 핸들러를 부른다 |
+| `GET /api/sim/runs/current` | 지금 메모리에 있는 실행(도는 중이거나 마지막에 끝난 것) 하나. 없으면 404. 봇 제어 화면이 화면을 다시 띄울 때 `runId` 없이 다시 읽는 용도다 (§5.4) |
+| `POST /api/sim/echo` | 연결 확인용. 본문 `{"message": "..."}`을 `ApiResponse` 봉투(`{"data":{"message":…}}`)로 그대로 돌려준다. Discord `/echo`와 같은 UseCase를 부른다 |
 
-- (2026-11-02) 이 표의 경로는 아직 구현이 없다. Rust 구현의 `echo` · `runs/current`는 ADR-0016으로 함께 지웠다.
-- (2026-11-03) `POST /api/sim/echo`를 구현했다(`EchoWebAdapter`). 응답은 `ApiResponse` 봉투(`{"data":{"message":…}}`)다. 나머지 경로는 아직 없다.
-- (2026-11-02) **필드 이름.** `lab-server` FDS 탭이 이미 아래 이름을 쓴다. 저쪽도 짐작한 이름이라 아직 확정이 아니다. 봇을 만들 때 이 표에서 시작하고, 다르게 정하면 저쪽 `FdsPage.kt`를 함께 고친다.
+- **필드 이름.** `lab-server` FDS 탭이 아래 이름을 쓴다. 봇 제어 API는 이 표에서 시작하고, 다르게 정하면 저쪽 `FdsPage.kt`를 함께 고친다.
 
 | 경로 | 필드 |
 |---|---|
@@ -168,12 +167,12 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 - **재현성 규칙**: 따라잡기 구간의 명세는 시작 시 고정한다. rate 변경과 즉석 주입은 `REALTIME`에서만 받는다 (`CATCH_UP` 중이면 409).
 - 경로는 FDS의 `/api/<svc>/…` 규칙을 따르되 `<svc>` 자리에 `sim`을 쓴다 (FDS 바깥).
 - 실행 상태(`RunStatus`)는 `RUNNING` → `COMPLETED`(`stopAfterCatchUp`) | `STOPPED`(정지 요청) | `FAILED`(아래 실패 처리)이고, 구간(`SimulationPhase`)과 따로 둔다.
-- **결제 실패 처리 (2026-10-26)**: fake-pg가 503을 돌려주거나 timeout이 나면 **같은 `Idempotency-Key`로** `sim.retry.*`(횟수 · 지수 백오프)만큼 다시 보낸다. 키가 같으므로 fake-pg가 결과를 하나로 묶는다 (§6.1). 재시도를 다 쓰면 그 거래를 건너뛰지 않고 **실행을 `FAILED`로 끝낸다.** 건너뛰면 실행 명세와 실제 거래열이 어긋나 같은 seed의 리포트가 달라진다. 400 · 422처럼 재시도해도 결과가 같은 응답은 봇 버그이므로 다시 보내지 않고 바로 `FAILED`로 끝낸다. `FAILED` 실행은 품질 리포트의 기준으로 쓰지 않고, 같은 seed로 다시 돌린다. 이미 승인된 거래의 정답은 그대로 발행한다.
+- **결제 실패 처리**: fake-pg가 503을 돌려주거나 timeout이 나면 **같은 `Idempotency-Key`로** `sim.retry.*`(횟수 · 지수 백오프)만큼 다시 보낸다. 키가 같으므로 fake-pg가 결과를 하나로 묶는다 (§6.1). 재시도를 다 쓰면 그 거래를 건너뛰지 않고 **실행을 `FAILED`로 끝낸다.** 건너뛰면 실행 명세와 실제 거래열이 어긋나 같은 seed의 리포트가 달라진다. 400 · 422처럼 재시도해도 결과가 같은 응답은 봇 버그이므로 다시 보내지 않고 바로 `FAILED`로 끝낸다. `FAILED` 실행은 품질 리포트의 기준으로 쓰지 않고, 같은 seed로 다시 돌린다. 이미 승인된 거래의 정답은 그대로 발행한다.
 
 ### 5.2 접근 경로
 봇은 FDS 바깥이라 gateway 뒤에 두지 않는다. 호스트에 포트를 노출하지 않는다(ADR-0008).
 
-**(2026-11-02) 미결정: 공개 경로로 제어를 열지.** 이전 규칙은 "SSH 터널로만 접근"이다. `lab-server`에는 브라우저 → nginx → dashboard `/dash-api/fds/**` → `TRAFFIC_BOT_URL`의 봇 19322로 가는 중계가 구현되어 있지만, 이 경로를 쓰기로 승인한 것은 아니다. `TRAFFIC_BOT_URL`이 비어 있어 아직 봇에 연결되지 않는다.
+**미결정: 공개 경로로 제어를 열지.** 정해질 때까지는 "SSH 터널로만 접근"이다. `lab-server`에는 브라우저 → nginx → dashboard `/dash-api/fds/**` → `TRAFFIC_BOT_URL`의 봇 19322로 가는 중계가 구현되어 있지만, 이 경로를 쓰기로 승인한 것은 아니다.
 - 이 중계를 그대로 켜면 로그인한 사용자 누구나 공개 주소에서 시뮬레이션을 돌려 공유 인프라에 부하를 줄 수 있다. N100 한 대에서 Kafka와 DB를 함께 쓴다.
 - 선택지: SSH 터널 유지 / 중계 + 관리자 계정만 허용 + 서버에서 rate 상한 강제 / 로그인만으로 허용.
 - 중계를 쓰면 봇은 dashboard가 닿는 Docker 네트워크에 있어야 한다. 어느 네트워크를 쓸지는 봇 배포(`deploy/docker-compose.yml`)를 만들 때 정한다.
@@ -183,18 +182,18 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 ### 5.3 실행 명세 (`sim.run.started.v1`)
 - 실행을 시작하면 봇이 명세를 **`sim.run.started.v1`**(key = `runId`, 파티션 1)에 발행한다. 품질 리포트는 정답·알림과 함께 이 토픽을 읽는다 (§7.2).
 - 페이로드 `RunStartedV1`: `runId`, `seed`, `t0`, `catchUpDays`, `catchUpTps`, `userCount`, `newUserPercent`, `eligibility`(`minCount` · `minSpanDays` · `windowDays`), 페르소나 최종 파라미터와 비율, 시나리오 수량, `startedAt`.
-- (2026-10-26) `newUserPercent`와 `eligibility`를 v1에 추가했다. 둘 다 거래열을 바꾸는 값인데 명세에 없었다 (§3.2 "최종 값 전체"). 아직 발행 전이라 v1을 직접 고쳤다.
-- (2026-10-23) `faultsEnabled`를 v1에서 지웠다 (§6.2). 아직 발행한 적이 없는 토픽이라 `v2`로 옮기지 않고 v1을 직접 고쳤다. 발행이 시작된 뒤에는 ADR-0007대로 필드 추가만 한다.
+- 첫 발행 전까지는 v1을 직접 고칠 수 있다. 첫 발행 뒤에는 ADR-0007대로 필드 추가만 한다. 거래열을 바꾸는 값은 모두 명세에 있어야 한다 (§3.2 "최종 값 전체").
 - 기각: 봇 API에서만 조회(재시작하면 사라진다), 정답 레코드마다 명세 싣기(중복이 너무 크다).
 
-### 5.4 시뮬레이션 콘솔 (`simulation/sim-console`, 2026-10-20)
-> **(2026-11-02, 사용자 결정) 프론트는 이 저장소가 아니라 `lab-server`에서 개발한다.** `lab-server`의 FDS 탭(`frontend/.../page/FdsPage.kt`, 중계 `backend/dashboard/.../fds/FdsWebAdapter.kt`)이 콘솔 역할을 한다. 아래 React · Vite · `simulation/sim-console` · 프록시 그림은 기록이다. 경로는 §5.2다. 제어 API의 클라이언트일 뿐이고 상태를 갖지 않으며 봇에 CORS를 열지 않는다는 규칙은 그대로다.
-
-봇을 화면에서 돌리는 React + Vite + TypeScript SPA다 (ADR-0002 개정). (2026-10-27) Discord 클라이언트(§5.5)를 먼저 만들고 콘솔은 그다음에 붙인다. **§5.1 제어 API의 클라이언트일 뿐**이라 콘솔이 할 수 있는 일은 전부 curl로도 할 수 있다.
+### 5.4 봇 제어 화면 (`lab-server` FDS 탭)
+봇을 화면에서 돌리는 화면은 **이 저장소가 아니라 `lab-server`에서 개발한다** (FDS 탭 `frontend/.../page/FdsPage.kt`, 중계 `backend/dashboard/.../fds/FdsWebAdapter.kt`). Discord 클라이언트(§5.5)를 먼저 만들고 화면은 그다음에 붙인다. **§5.1 제어 API의 클라이언트일 뿐**이라 화면이 할 수 있는 일은 전부 curl로도 할 수 있다.
 
 ```
-[사용자 PC] sim-console (Vite dev) ──/api/sim/* 프록시──▶ SSH 터널 ──▶ [홈서버] traffic-bot 19322
+[브라우저] lab-server FDS 탭 ──▶ nginx ──▶ dashboard /dash-api/fds/** ──▶ TRAFFIC_BOT_URL ──▶ traffic-bot 19322
+[curl]    ──▶ SSH 터널 ──▶ traffic-bot 19322
 ```
+
+중계 경로를 공개로 켤지는 §5.2 미결이다.
 
 | 화면 요소 | 부르는 API |
 |---|---|
@@ -205,20 +204,19 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 | 즉석 주입 버튼 `SPIKE_10X` · `LEGIT_BIG_PURCHASE` (`REALTIME`에서만 켠다) | `POST /api/sim/runs/{runId}/injections` |
 | 정지 버튼 | `POST /api/sim/runs/{runId}/stop` |
 
-- 콘솔은 상태를 갖지 않는다. 실행 상태의 정본은 봇이고, 콘솔은 화면을 다시 띄우면 봇에서 다시 읽는다.
-- `CATCH_UP` 중 rate 변경·주입은 봇이 409로 거절한다 (§5.1 재현성 규칙). 콘솔은 버튼을 꺼 둘 뿐이고 규칙을 따로 판단하지 않는다.
-- 봇에 CORS를 열지 않는다. 콘솔은 Vite 프록시로 같은 출처처럼 부른다.
-- 콘솔은 Kafka나 fake-pg에 직접 붙지 않는다.
+- 화면은 상태를 갖지 않는다. 실행 상태의 정본은 봇이고, 화면은 화면을 다시 띄우면 봇에서 다시 읽는다.
+- `CATCH_UP` 중 rate 변경·주입은 봇이 409로 거절한다 (§5.1 재현성 규칙). 화면은 버튼을 꺼 둘 뿐이고 규칙을 따로 판단하지 않는다.
+- 봇에 CORS를 열지 않는다. 화면은 `lab-server` dashboard 중계를 거쳐 서버 쪽에서 부른다.
+- 화면은 Kafka나 fake-pg에 직접 붙지 않는다.
 
-### 5.5 채팅 제어 클라이언트 (Discord 2026-10-27, Slack 2026-10-30)
-봇 제어의 **첫 클라이언트는 Discord**다. 콘솔(§5.4)은 그다음에 붙인다 (사용자 결정).
-Discord도 콘솔과 같은 위치다: **§5.1 제어 API의 클라이언트일 뿐**이라 Discord로 할 수 있는 일은 전부 curl로도 할 수 있다.
+### 5.5 채팅 제어 클라이언트 (Discord · Slack)
+봇 제어의 **첫 클라이언트는 Discord**다. 봇 제어 화면(§5.4)은 그다음에 붙인다.
+Discord도 봇 제어 화면과 같은 위치다: **§5.1 제어 API의 클라이언트일 뿐**이라 Discord로 할 수 있는 일은 전부 curl로도 할 수 있다.
 
-- (2026-10-30) **입력 경로는 콘솔 · Discord · Slack 셋이다** (`ControlClient`, 사용자 결정). Slack도 이 절의 규칙을 그대로 따르고, 어댑터는 `infrastructure/adapter/inbound/slack`이다. 세 경로는 같은 UseCase를 부르고, 경로끼리 동시에 들어온 명령의 순서는 봇 application이 정한다 (§5.6 대기열).
-- Discord 명령은 실행 시작 · 상태 조회 · rate 변경 · 즉석 주입 · 정지에 1:1로 대응한다. 새 동작을 만들지 않는다.
-  - (2026-10-30) 채팅 명령은 §5.6의 `run` · `status` · `cancel`이다.
-  - (2026-11-01) 예외: `/echo <message>`는 연결 확인용 명령이다 (M0 종단 확인 1단계, 사용자 요청). 입력을 그대로 돌려주고 멘션은 울리지 않는다. 명령은 env `DISCORD_GUILD_ID` 서버에만 길드 명령으로 등록한다. 채널 제한은 아직 없다.
-  - (2026-11-07) 예외: `/carry <message>`는 **traffic-bot → fake-pg 연결 확인용** 명령이다 (M0 종단 확인 1.5단계, 사용자 요청). 봇이 메시지를 fake-pg `POST /v1/echo`(§6.3)로 보내고, 두 앱이 각자 받은 시각을 붙여 돌려준다. Discord가 fake-pg에 직접 붙는 것이 아니라 봇 application이 outbound client 포트로 부른다.
+- **입력 경로는 봇 제어 화면 · Discord · Slack 셋이다** (`ControlClient`). Slack도 이 절의 규칙을 그대로 따르고, 어댑터는 `infrastructure/adapter/inbound/slack`이다. 세 경로는 같은 UseCase를 부르고, 경로끼리 동시에 들어온 명령의 순서는 봇 application이 정한다 (§5.6 대기열).
+- 채팅 명령은 §5.6의 `run` · `status` · `cancel`이다. 제어 API에 없는 동작을 만들지 않는다. 예외는 아래 연결 확인용 명령 둘이다.
+  - `/echo <message>`: 연결 확인용. 입력을 그대로 돌려주고 멘션은 울리지 않는다. 명령은 env `DISCORD_GUILD_ID` 서버에만 길드 명령으로 등록한다.
+  - `/carry <message>`: **traffic-bot → fake-pg 연결 확인용**. 봇이 메시지를 fake-pg `POST /v1/echo`(§6.3)로 보내고, 두 앱이 각자 받은 시각을 붙여 돌려준다. Discord가 fake-pg에 직접 붙는 것이 아니라 봇 application이 outbound client 포트로 부른다.
     - 응답 형식(멘션은 울리지 않는다). 시각은 UTC ISO-8601(`Instant.toString()`):
       ```
       <message>
@@ -226,16 +224,16 @@ Discord도 콘솔과 같은 위치다: **§5.1 제어 API의 클라이언트일 
       fake-pg : <fakePgReceivedAt> traceId=<fakePgTraceId>
       ```
     - `trafficBotReceivedAt`은 봇 handler가 명령을 받은 시각, `fakePgReceivedAt`은 fake-pg handler가 요청을 받은 시각이다. 둘 다 주입한 `Clock`으로 잰다. 줄 형식은 Discord 어댑터가 결과 DTO에서 만든다.
-    - (2026-11-07) `traceId`는 각 앱이 **자기 현재 span의 traceId**를 읽어 싣는다 (Micrometer Tracing, ADR-0018). 두 값이 같으면 `traceparent` 전파가 동작한 것이고(M0 S1 ①), 다르면 끊긴 것이다. 봇의 trace는 Discord 어댑터가 연 observation에서 시작한다. 현재 traceId를 읽는 일은 adapter만 한다: fake-pg는 WebAdapter가 응답 DTO에 넣고(커맨드 · 결과에는 없다), 봇은 Discord 어댑터가 응답을 만들 때 자기 traceId를 읽는다. fake-pg의 traceId는 응답 본문의 값이라 봇 application에는 client 포트 결과의 문자열로만 지나간다. application · domain은 tracing API를 모른다. trace가 없으면 `-`로 표시한다.
+    - `traceId`는 각 앱이 **자기 현재 span의 traceId**를 읽어 싣는다 (Micrometer Tracing, ADR-0018). 두 값이 같으면 `traceparent` 전파가 동작한 것이고, 다르면 끊긴 것이다. 봇의 trace는 Discord 어댑터가 연 observation에서 시작한다. 현재 traceId를 읽는 일은 adapter만 한다: fake-pg는 WebAdapter가 응답 DTO에 넣고(커맨드 · 결과에는 없다), 봇은 Discord 어댑터가 응답을 만들 때 자기 traceId를 읽는다. fake-pg의 traceId는 응답 본문의 값이라 봇 application에는 client 포트 결과의 문자열로만 지나간다. application · domain은 tracing API를 모른다. trace가 없으면 `-`로 표시한다.
     - fake-pg가 꺼져 있거나 timeout(`sim.fake-pg.*`)이 나면 실패 메시지로 답한다. "생각 중…"에서 멈추게 두지 않는다.
     - 명령 등록: `updateCommands()`는 서버의 명령 목록을 통째로 바꾸므로 `/echo` · `/carry`의 `CommandData`를 한 번에 넘긴다.
-    - 구현 (2026-11-07): Discord 어댑터는 `SlashCommandAdapter`를 구현하고 `DiscordConfig`가 전부 모아 등록한다. `CarryDiscordAdapter`가 observation `sim.discord.command`(`command=carry`)를 열고, `TraceIds.coroutineContextOf(observation)`(MDC용 `PropagationContextElement` + WebClient용 `ReactorContext`) 안에서 로그를 찍으며 `CarryMessageUseCase` → `EchoQueryClientPort` → `@HttpExchange` `FakePgHttpClient`(Boot `WebClient.Builder`, connect 1000ms · response 3000ms)로 부른다. 그래서 WebClient span이 그 자식이 되고 `traceparent`가 붙는다. 메시지 옵션 상한은 1800자다(응답 두 줄을 붙여도 Discord 2000자 안에 든다).
+    - 구조: Discord 어댑터는 `SlashCommandAdapter`를 구현하고 `DiscordConfig`가 전부 모아 등록한다. `CarryDiscordAdapter`가 observation `sim.discord.command`(`command=carry`)를 열고, `TraceIds.coroutineContextOf(observation)`(MDC용 `PropagationContextElement` + WebClient용 `ReactorContext`) 안에서 로그를 찍으며 `CarryMessageUseCase` → `EchoQueryClientPort` → `@HttpExchange` `FakePgHttpClient`(Boot `WebClient.Builder`, connect 1000ms · response 3000ms)로 부른다. 그래서 WebClient span이 그 자식이 되고 `traceparent`가 붙는다. 메시지 옵션 상한은 1800자다(응답 두 줄을 붙여도 Discord 2000자 안에 든다).
 - 어댑터는 명령을 커맨드로 바꿔 UseCase를 부르는 일만 한다. `CATCH_UP` 중 rate 변경 · 주입 거절(409에 해당) 같은 규칙은 봇 application이 정하고, Discord는 결과를 메시지로 돌려줄 뿐이다.
 - Discord 연결은 봇이 Discord로 여는 바깥 방향 연결이라, 호스트 포트 노출 금지(§5.2)와 충돌하지 않는다.
-- 봇 토큰은 env(`DISCORD_BOT_TOKEN`)로만 받는다. 기본값을 두지 않고, 토큰을 로그에 남기지 않는다. 명령을 받을 채널 · 서버도 env로 제한한다. Slack 토큰도 같은 규칙이다 (env 이름은 연결 방식과 함께 정한다, §5.6 미결).
+- 봇 토큰은 env(`DISCORD_BOT_TOKEN`)로만 받는다. 기본값을 두지 않고, 토큰을 로그에 남기지 않는다. 명령을 받을 서버는 env로 제한한다(채널 제한은 미결). Slack 토큰도 같은 규칙이다 (env 이름은 연결 방식과 함께 정한다, §5.6 미결).
 - Discord는 Kafka나 fake-pg에 직접 붙지 않는다.
 
-| 결정 (2026-10-27, 사용자 확인) | 내용 · 기각한 대안 |
+| 결정 | 내용 · 기각한 대안 |
 |---|---|
 | 어댑터 위치 | **traffic-bot의 inbound adapter `infrastructure/adapter/inbound/discord`**. JVM이 늘지 않고 웹 어댑터와 같은 UseCase를 부른다. 기각: 별도 앱이 §5.1 HTTP를 부른다 (프로세스 · 메모리가 하나 더 든다) |
 | 라이브러리 | **JDA**. 가장 널리 쓰이고 자료가 많다. 기각: Kord(코루틴 친화적이지만 생태계가 작다), Discord4J(Reactor 기반) |
@@ -243,8 +241,8 @@ Discord도 콘솔과 같은 위치다: **§5.1 제어 API의 클라이언트일 
 
 이상 알림을 Discord로 받는 것은 이 절과 다른 일이다. 그것은 alert-service의 알림 adapter이고 F001 §미결 #1을 따른다.
 
-### 5.6 시나리오 실행과 대기열 (2026-10-30)
-제어 클라이언트(콘솔 · Discord · Slack)는 **"시나리오 X를 돌려라"** 명령을 보낸다 (사용자 결정).
+### 5.6 시나리오 실행과 대기열
+제어 클라이언트(봇 제어 화면 · Discord · Slack)는 **"시나리오 X를 돌려라"** 명령을 보낸다.
 
 | 명령 | 동작 |
 |---|---|
@@ -259,14 +257,14 @@ Discord도 콘솔과 같은 위치다: **§5.1 제어 API의 클라이언트일 
 - 기본 사용자 수는 1천 명이다. 1만 명이면 약 60만 건 · 20분(§2.2)이라 대기열 한 칸으로 길다. 1천 명이면 약 6만 건 · 2분이다.
   - 시나리오 수량도 사용자 수에 맞춰 `sim.scenario-run.*`에 둔다. 1천 명이면 `HIGH_SPENDER` 약 150명 · 신규 가입 약 50명이라, §4.1 기본 수량(`LEGIT_BIG_PURCHASE` 200 · `COLD_LARGE` 100)이면 400으로 거부된다.
 
-**대기열 (사용자 결정: 거절 대신 대기)**
+**대기열 (거절 대신 대기)**
 - 동시에 도는 실행은 여전히 하나다 (§5.1). 실행 중에 온 요청은 메모리 FIFO 대기열(`RunQueue`)에 쌓이고, 앞 실행이 끝나면(`COMPLETED` · `STOPPED` · `FAILED`) 다음 요청을 꺼내 시작한다.
 - 넣기 · 꺼내기 · 취소는 **핸들러 한 곳에서 원자적으로** 한다. adapter가 "지금 실행 중인가"를 먼저 묻고 넣지 않는다. 경로가 셋이라 그 사이에 다른 경로의 요청이 끼어든다.
 - 상한은 `sim.queue.capacity`다. 넘치면 `Conflict`(409)로 거절한다.
 - 대기열은 메모리에만 둔다. 봇이 재시작하면 사라진다 (실행 상태와 같은 규칙, §5.1).
 - 커맨드는 요청자 `requestedBy`(`ControlClient` + 그 클라이언트의 사용자 ID)를 싣는다. 로그 · MDC에만 남기고 실행 명세 · 정답 계약에는 싣지 않는다.
 
-**실행 간 격리: 실행마다 userId를 나눈다 (사용자 결정)**
+**실행 간 격리: 실행마다 userId를 나눈다**
 - 대기열로 실행이 연달아 돌면 같은 userId를 다시 써서, 다음 실행의 따라잡기 거래가 앞 실행이 쌓은 지출 프로필 위에 들어간다 (§7.5). 홈서버에서는 실행마다 `down -v`를 할 수 없다.
 - 그래서 시나리오 실행의 userId는 **`u_<runKey>_<6자리>`** 다 (naming §10). `runKey`는 **runId(UUIDv7) 끝 8자**다.
   - 앞 8자는 ms 시각의 상위 비트라 약 65초 동안 같다. 취소 직후 다시 실행하면 겹친다.
@@ -279,10 +277,10 @@ Discord도 콘솔과 같은 위치다: **§5.1 제어 API의 클라이언트일 
 | 항목 | 제안 · 선택지 |
 |---|---|
 | Slack 연결 방식 · 라이브러리 · 붙이는 시점 | 제안: Bolt for Java Socket Mode (바깥 방향 연결이라 §5.2와 맞다). Discord와 함께 / Discord 다음 |
-| 실행 완료 · 실패 알림 | 제안: 요청을 보낸 채널에 보낸다 (outbound 포트 하나에 Discord · Slack 구현). 콘솔은 다시 읽는다 |
-| §5.1 전체 명세 실행 · rate · 즉석 주입 · `REALTIME` 구간과의 관계 | 시나리오 실행만 남긴다 / 품질 실행용으로 둘 다 둔다. 정해지면 §5.1 · §5.4 콘솔 화면 표를 고친다 |
+| 실행 완료 · 실패 알림 | 제안: 요청을 보낸 채널에 보낸다 (outbound 포트 하나에 Discord · Slack 구현). 봇 제어 화면은 다시 읽는다 |
+| §5.1 전체 명세 실행 · rate · 즉석 주입 · `REALTIME` 구간과의 관계 | 시나리오 실행만 남긴다 / 품질 실행용으로 둘 다 둔다. 정해지면 §5.1 · §5.4 화면 표를 고친다 |
 | 채팅 adapter의 3초 응답 제한 | 제안: 먼저 ack(`deferReply` · `ctx.ack()`)하고 adapter가 소유한 `CoroutineScope`에서 UseCase를 부른 뒤 응답을 고친다. JDA · Bolt 이벤트 스레드에서 `runBlocking`하지 않는다 |
-| 시나리오 실행 HTTP 경로 (콘솔 · curl) | §5.1 관계와 함께 정한다 |
+| 시나리오 실행 HTTP 경로 (봇 제어 화면 · curl) | §5.1 관계와 함께 정한다 |
 
 ## 6. fake-pg
 
@@ -307,7 +305,7 @@ Discord도 콘솔과 같은 위치다: **§5.1 제어 API의 클라이언트일 
 | 4 | `payment.transaction.authorized.v1` 발행, ack 대기. 실패하면 503 `PG_UNAVAILABLE` (`AUTHORIZED`만 남아 재시도 때 3에서 재사용) |
 | 5 | `PUBLISHED`를 추가하고 200 |
 
-**구현 규칙 (2026-10-25)**
+**구현 규칙**
 - **발행 ack를 기다리는 동안 DB 트랜잭션을 열어 두지 않는다.** 1(조회)·3(추가)·5(추가)는 각각 짧은 트랜잭션이고 4는 트랜잭션 밖이다. ack 대기(최대 `delivery-timeout-ms`)가 커넥션을 붙잡으면 동시 요청 몇 개로 풀이 바닥난다.
 - UNIQUE 위반으로 1단계부터 다시 읽는 재시도는 **최대 3회**다. 넘으면 503 `PG_UNAVAILABLE`.
 - **같은 키, 다른 본문 → 422 `IDEMPOTENCY_KEY_MISMATCH`.** 재발행 이벤트는 원장에 없는 필드(`merchantId`·`mcc`·`channel`·`country`·`cardMasked`)를 그때 받은 요청에서 채우므로, 본문이 바뀌면 같은 `txnId`로 내용이 다른 이벤트가 나간다. 원장에 있는 `userId`·금액·통화만 비교한다. 원장에 없는 필드까지 막으려면 요청 해시 컬럼이 필요한데, 봇은 항상 같은 본문으로 재시도하므로 두지 않는다.
@@ -315,7 +313,7 @@ Discord도 콘솔과 같은 위치다: **§5.1 제어 API의 클라이언트일 
 - `approvedAt`은 **마이크로초로 자른다**(`simulatedApprovedAt` 포함). 원장 `TIMESTAMPTZ`가 마이크로초까지라, 자르지 않으면 첫 발행과 재발행의 `approvedAt`이 달라진다. `simulatedApprovedAt`의 미래 시각 검사는 새 판정(3의 새 `AUTHORIZED`)에서만 한다.
 - `txnId`의 ULID(48비트 ms 시각 + 80비트 난수, Crockford base32 26자)는 라이브러리 없이 fake-pg `domain`에서 만든다. `Clock`·`Random`을 주입받는다. 실행마다 달라도 되므로(§6.2) seed 재현 대상이 아니다.
 
-**응답 · 오류 · 검증 (2026-11-09, 사용자 결정)**
+**응답 · 오류 · 검증**
 
 | 상태 | 본문 | 언제 |
 |---|---|---|
@@ -324,9 +322,9 @@ Discord도 콘솔과 같은 위치다: **§5.1 제어 API의 클라이언트일 
 | 422 | `IDEMPOTENCY_KEY_MISMATCH` | 같은 키인데 `userId` · 금액 · 통화가 원장과 다름 |
 | 503 | `PG_UNAVAILABLE` | 발행 실패, UNIQUE 재조회 3회 초과 |
 
-- **응답에 `status` 필드를 두지 않는다.** 항상 승인이고(§6.2) 402도 없어서 정보가 없다. 이전 Ktor 구현의 `status` · `txnId` · `approvedAt` 응답은 대체한다. 봉투는 §6.3 echo와 같은 `libs/shared` `ApiResponse`이고, 오류 본문은 `GlobalExceptionHandler` 형식을 따른다.
+- **응답에 `status` 필드를 두지 않는다.** 항상 승인이고(§6.2) 402도 없어서 정보가 없다. 봉투는 §6.3 echo와 같은 `libs/shared` `ApiResponse`이고, 오류 본문은 `GlobalExceptionHandler` 형식을 따른다.
 - **400은 `INVALID_PAYMENT_REQUEST` 하나다.** 미래 `simulatedApprovedAt`에 별도 코드를 두지 않고 메시지로 구분한다. 봇은 400이면 어느 경우든 실행을 `FAILED`로 끝내므로(§5.1) 코드를 나눠도 봇의 동작이 같다.
-- **422는 유지한다.** `libs/kernel`의 `DomainException` 카테고리에 422가 없으므로 **422 카테고리(`UnprocessableException`)를 kernel에 추가한다** (`GlobalExceptionHandler.statusOf` 함께, 2026-11-10 추가함). 기각: 409 `ConflictException`으로 바꾸는 안. IETF Idempotency-Key 초안도 같은 키 · 다른 본문을 422로 두고, 409는 같은 키 요청이 처리 중일 때에 쓴다. fake-pg는 실제 PG 흉내라 의미가 맞는 코드를 남긴다.
+- **422는 `libs/kernel`의 `UnprocessableException`으로 낸다.** 기각: 409 `ConflictException`으로 바꾸는 안. IETF Idempotency-Key 초안도 같은 키 · 다른 본문을 422로 두고, 409는 같은 키 요청이 처리 중일 때에 쓴다. fake-pg는 실제 PG 흉내라 의미가 맞는 코드를 남긴다.
 - 검사 순서: 형식 검증 → 원장 조회 · 422 판정 → (새 판정일 때만) 미래 시각 검사.
 
 | 필드 | 규칙 | 근거 |
@@ -341,9 +339,9 @@ Discord도 콘솔과 같은 위치다: **§5.1 제어 API의 클라이언트일 
 | `merchantId` · `cardMasked` | 비어 있지 않음 | - |
 | `simulatedApprovedAt` | 벽시계보다 미래면 거부. 새 판정에서만 검사 | §2.4 |
 
-**설정 (2026-11-09, `aaf8bc3` · `bd5124c`)**
-- fake-pg producer: `acks=all`, idempotence, `String` 직렬화, `delivery.timeout.ms=10000`, `request.timeout.ms=5000`(`delivery.timeout.ms` ≥ linger + request timeout이어야 한다), `max.block.ms=3000`(브로커가 죽었을 때 `send()`의 메타데이터 대기는 delivery timeout에 들지 않는다), `template.observation-enabled=true`(Kafka trace, M0 S5). DB는 `fds.db.*` ← env `FAKEPG_DB` · `DB_USERNAME` · `DB_PASSWORD`. 배포 compose는 fake-pg를 `infra-net`에 붙이고 `KAFKA_BOOTSTRAP_SERVERS=kafka:9092`를 넣는다.
-- **봇의 승인 호출 timeout은 fake-pg `delivery.timeout.ms`보다 길게 둔다** (예: 15s). 짧으면 봇이 끊은 뒤 fake-pg 발행이 성공하는 구간이 늘어 재시도가 잦아진다. 지금 `sim.fake-pg.response-timeout-millis`는 `/carry`용 3000이라 승인 클라이언트를 붙일 때 올린다.
+**설정**
+- fake-pg producer: `acks=all`, idempotence, `String` 직렬화, `delivery.timeout.ms=10000`, `request.timeout.ms=5000`(`delivery.timeout.ms` ≥ linger + request timeout이어야 한다), `max.block.ms=3000`(브로커가 죽었을 때 `send()`의 메타데이터 대기는 delivery timeout에 들지 않는다), `template.observation-enabled=true`(Kafka trace). DB는 `fds.db.*` ← env `FAKEPG_DB` · `DB_USERNAME` · `DB_PASSWORD`. 배포 compose는 fake-pg를 `infra-net`에 붙이고 `KAFKA_BOOTSTRAP_SERVERS=kafka:9092`를 넣는다.
+- **봇의 승인 호출 timeout은 fake-pg `delivery.timeout.ms`보다 길게 둔다** (예: 15s). 짧으면 봇이 끊은 뒤 fake-pg 발행이 성공하는 구간이 늘어 재시도가 잦아진다. `/carry`용 timeout(3000ms)과 따로 둔다.
 
 - 4에서 ack를 못 받았지만 실제로는 기록된 경우, 재시도가 같은 `txnId`로 다시 발행한다. FDS는 멱등이라 문제없다.
 - 봇이 재시도를 포기하면 `AUTHORIZED`만 남고, 이벤트가 나갔을 수도 있다. 그 알림은 리포트에서 `UNKNOWN`이 된다.
@@ -374,12 +372,12 @@ CREATE UNIQUE INDEX uq_payment_ledger_key_decision
   ON payment_ledger (idempotency_key) WHERE entry_type IN ('AUTHORIZED', 'DECLINED');
 ```
 
-### 6.2 장애 주입을 두지 않는다 (2026-10-23)
+### 6.2 장애 주입을 두지 않는다
 fake-pg는 **결제를 받아 승인하고 이벤트를 정직하게 내보내는 PG 역할만** 한다. 완성하면 더 손대지 않는 안정된 바깥 시스템으로 둔다. 무엇이 터질지는 봇이 정하고(§4 계획 주입, §5.1 즉석 주입), FDS가 그것을 잡는지가 검증 대상이다.
 
-이전 설계(2026-10-18)의 런타임 장애 토글 `/api/fakepg/faults`(응답 지연 · 승인 거절 · 이벤트 중복 발행 · 사용자 내 순서 뒤바뀜)와 실행 명세의 `faultsEnabled`는 지웠다. 장애 주입이 검증하려던 것은 각각 아래로 옮긴다.
+런타임 장애 토글(응답 지연 · 승인 거절 · 이벤트 중복 발행 · 사용자 내 순서 뒤바뀜)을 두지 않고, 실행 명세에도 장애 설정이 없다. 장애 주입으로 검증할 법한 것은 아래에서 확인한다.
 
-| 이전 주입 | 검증하려던 것 | 옮긴 곳 |
+| 장애 | 검증 대상 | 확인하는 곳 |
 |---|---|---|
 | 이벤트 중복 발행 | detection 멱등(`processed`), alert-service UNIQUE | detection·alert 통합 테스트에서 같은 envelope를 토픽에 두 번 넣는다 (F001 §11) |
 | 사용자 내 순서 뒤바뀜 | F001 §5.5 "순서가 뒤바뀐 이벤트" | detection 통합 테스트에서 `approvedAt`이 거꾸로 된 레코드를 직접 넣는다 (F001 §11) |
@@ -387,10 +385,10 @@ fake-pg는 **결제를 받아 승인하고 이벤트를 정직하게 내보내�
 | 승인 거절 | 거절 결제는 이벤트 · 정답이 없음 | 거절 규칙을 두지 않는다. 계약에 맞는 요청은 항상 승인한다 (아래) |
 
 - 이 테스트들은 FDS 쪽에서 레코드를 직접 만들어 넣으므로 fake-pg를 거칠 때보다 재현이 정확하다. 장애 주입은 원래도 동시성 때문에 seed로 재현되지 않아 품질 실행에서 쓰지 않았다.
-- **승인 판정 (2026-10-23 결정)**: 계약에 맞는 요청은 **항상 승인**한다. 거절 규칙은 두지 않는다. `DECLINED`는 원장 스키마(홈서버 V1 적용 완료)에만 남기고 코드에 넣지 않는다(2026-11-01). 402 응답도 없다. 원장에서 모르는 `entry_type`을 읽으면 오류로 처리한다.
-- **인위적 서버 장애를 두지 않는다 (2026-11-01 결정, 사용자).** 이전 설계의 상시 0.1% 503(`fake-pg.failure-rate`)은 지웠다. 503 `PG_UNAVAILABLE`은 실제 실패일 때만 나간다: 발행 실패(§6.1 4단계), UNIQUE 재시도 초과(§6.1). 봇의 같은 키 재시도(§5.1)는 이 실패와 timeout 때문에 그대로 둔다.
+- **승인 판정**: 계약에 맞는 요청은 **항상 승인**한다. 거절 규칙은 두지 않는다. `DECLINED`는 원장 스키마에만 있고 코드에 넣지 않는다. 402 응답도 없다. 원장에서 모르는 `entry_type`을 읽으면 오류로 처리한다.
+- **인위적 서버 장애를 두지 않는다.** 503 `PG_UNAVAILABLE`은 실제 실패일 때만 나간다: 발행 실패(§6.1 4단계), UNIQUE 재시도 초과(§6.1). 봇의 같은 키 재시도(§5.1)는 이 실패와 timeout 때문에 둔다.
 
-### 6.3 연결 확인용 `POST /v1/echo` (2026-11-07)
+### 6.3 연결 확인용 `POST /v1/echo`
 traffic-bot `/carry`(§5.5)가 부르는 연결 확인용 엔드포인트다. 결제 흐름(§6.1)과 무관하고 DB · Kafka를 건드리지 않는다.
 
 | 항목 | 값 |
@@ -399,7 +397,7 @@ traffic-bot `/carry`(§5.5)가 부르는 연결 확인용 엔드포인트다. �
 | 응답 | 200 `ApiResponse` 봉투 `{"data":{"message":"...","fakePgReceivedAt":"<Instant>","traceId":"<32자 hex 또는 null>"}}`. `message`는 받은 값 그대로, `traceId`는 이 요청을 처리한 span의 traceId (ADR-0018) |
 | 시각 | fake-pg handler가 주입한 `Clock`으로 잰다. WebAdapter는 판단하지 않는다 |
 | 오류 | 본문 형식 오류는 `libs/shared` `GlobalExceptionHandler`의 처리를 따른다 (별도 에러코드 없음) |
-| 구현 (2026-11-07) | `inbound/web/echo/EchoWebAdapter` → `EchoMessageUseCase`(`EchoCommandHandler`, `Clock` 주입). traceId는 WebAdapter가 `TraceIds.current(tracer)`(`libs/shared`, 코루틴의 `ReactorContext`에 든 observation에서 읽음)로 채운다 |
+| 구조 | `inbound/web/echo/EchoWebAdapter` → `EchoMessageUseCase`(`EchoCommandHandler`, `Clock` 주입). traceId는 WebAdapter가 `TraceIds.current(tracer)`(`libs/shared`, 코루틴의 `ReactorContext`에 든 observation에서 읽음)로 채운다 |
 
 traffic-bot 쪽 클라이언트는 ADR-0013 "구현 스택"대로 `@HttpExchange`(`suspend`) 인터페이스 + timeout을 명시한 `WebClient`이고, 주소는 `sim.fake-pg.*`(env `FAKEPG_BASE_URL`, §2.7)에서 받는다. 이 클라이언트를 이후 `POST /v1/payments`에도 그대로 쓴다.
 
@@ -439,7 +437,7 @@ traffic-bot 쪽 클라이언트는 ADR-0013 "구현 스택"대로 `@HttpExchange
 ### 7.5 실행 간 FDS 상태 초기화
 봇은 같은 형식의 `userId`를 다시 쓰므로, 초기화하지 않으면 두 번째 실행의 프로필이 첫 실행의 거래로 오염된다.
 
-**결정 (2026-10-18): 품질 실행은 로컬 compose가 기본(R4), 홈서버 초기화 스크립트는 보조(R1).**
+**결정: 품질 실행은 로컬 compose가 기본(R4), 홈서버 초기화 스크립트는 보조(R1).**
 
 | 측정 | 환경 | 초기화 |
 |---|---|---|
@@ -458,73 +456,46 @@ traffic-bot 쪽 클라이언트는 ADR-0013 "구현 스택"대로 `@HttpExchange
   - Kafka 토픽은 지우지 않는다. 지난 실행의 이벤트는 이미 소비됐고, 리포트는 `runId`로 거른다.
 
 - **기각**: 실행마다 `userId` 범위 바꾸기(R2)는 공유 Redis에 실행당 약 200MB가 TTL 100일 동안 쌓인다. FDS 관리자 초기화 API(R3)는 FDS에 시뮬레이션 전용 기능을 넣지 않는다는 규칙을 어긴다.
-- **(2026-10-30) 시나리오 실행(§5.6)은 R2를 채택한다.** 대기열로 홈서버에서 실행이 연달아 돌아 실행마다 초기화할 수 없고, 실행 규모가 1천 명이라 Redis 비용이 실행당 약 20MB다. userId 형식은 `u_<runKey>_<6자리>`다 (naming §10).
+- **시나리오 실행(§5.6)은 R2를 채택한다.** 대기열로 홈서버에서 실행이 연달아 돌아 실행마다 초기화할 수 없고, 실행 규모가 1천 명이라 Redis 비용이 실행당 약 20MB다. userId 형식은 `u_<runKey>_<6자리>`다 (naming §10).
 
 ### 7.6 기각한 대안
 - **traffic-bot 안에서 채점**: 상주 프로세스가 수십만 건의 상태를 계속 들고 있어야 하고(`mem_limit` 512m), 재시작하면 결과가 사라진다.
 - **수동 SQL**: 정답이 DB에 없고, FDS DB를 바깥에서 조인하면 경계를 어긴다.
 - **Kafka Connect / ksqlDB**: 홈서버에 없는 인프라라 메모리 예산을 넘는다.
 
-## 8. 앱 내부 구조 (fake-pg · traffic-bot, 2026-10-21)
+## 8. 앱 내부 구조 (fake-pg · traffic-bot)
 
-> **(2026-11-03) 구현 스택은 ADR-0013 "구현 스택"을 따른다.** 두 앱 모두 `libs/shared`를 쓰고(`fds-common.yml`은 import하지 않는다), Kafka는 spring-kafka, 봇 → fake-pg는 `@HttpExchange`(`suspend`) + timeout 명시 `WebClient`다. 아래에서 이와 다른 Ktor 시절 내용(`kafka-clients` producer, Ktor `MockEngine`, "`libs/shared`를 쓰지 않는다", 포트 인터페이스를 만들지 않는다, DI 프레임워크 없음)은 더 이상 유효하지 않다.
->
-> (2026-11-02) ADR-0016으로 ADR-0013이 다시 유효하다. Rust 구조(이전 §8.0)는 `a45a07c`에서 볼 수 있다.
->
-> **(2026-10-27) Superseded by [ADR-0013](../adr/0013-spring-hexagonal-for-simulation.md).** 두 앱은 Spring Boot + 헥사고날(`simulation/<app>/{domain,app}`)로 다시 만들고, 구조·네이밍은 CLAUDE.md "서비스 내부 구조"를 따른다. 아래 §8.1 패키지 트리 · §8.2 레이어 규칙 · §8.3은 Ktor 구현의 기록이다. §8.1의 domain 모델 · 타입 표와 `RunRandom` 난수 규칙은 새 구조의 domain에서 참고한다.
+두 앱은 FDS 서비스와 같은 Spring Boot(WebFlux + 코루틴) + 헥사고날이다 ([ADR-0013](../adr/0013-spring-hexagonal-for-simulation.md)). 모듈은 `simulation/<app>/{domain,app}`, 패키지 · 네이밍은 CLAUDE.md "서비스 내부 구조"를 그대로 따른다. 구현 스택(`libs/shared` 사용 · `fds-common.yml` 미import · spring-kafka · `@HttpExchange`)은 ADR-0013 "구현 스택"이 정본이다.
 
-### 8.1 결정: 헥사고날 대신 MVC식 가벼운 레이어
-FDS 서비스의 헥사고날 + CQRS(포트, UseCase, Command/Result DTO, domain 모듈 분리)는 시뮬레이션 앱에 쓰지 않는다.
-바깥 시스템 흉내라 로직이 작고, 그 형식을 갖추면 코드보다 껍데기가 더 커진다. **Gradle 모듈은 앱당 하나**이고, 레이어는 패키지로만 나눈다.
+### 8.1 fake-pg
 
-```
-com.gijun.fds.<app>/
-├─ <App>Application.kt          Ktor 모듈 조립: 플러그인 설치, 라우트 등록, 객체 생성·연결
-├─ domain/<feature>/            <Name>Model · enum · 판정 같은 순수 로직
-├─ service/<feature>/           <Feature>Service: 흐름 (예: 원장 조회 → 판정 → 기록 → 발행 → 기록)
-├─ web/<feature>/               이 앱이 여는 HTTP
-│   ├─ <Feature>Routes.kt        HTTP ↔ 서비스 호출. 판단하지 않는다
-│   └─ v1/<Feature>Dtos.kt       요청·응답 DTO (외부 계약이라 버전 패키지에 둔다)
-├─ infrastructure/
-│   ├─ persistence/<feature>/    <Agg>Table · <Agg>Repository (Exposed)
-│   ├─ kafka/                    producer (kafka-clients)
-│   └─ client/<target>/          다른 시스템 HTTP 호출 + 그 DTO (예: traffic-bot → fake-pg, v1/)
-└─ exception/                   앱 예외 · 오류 응답
-```
+| 위치 | 내용 |
+|---|---|
+| domain `payment` | 결제 원장(naming §1 `PaymentLedger` · `LedgerEntry` · `EntryType` · `LedgerState`). 한 키의 기록들로 현재 상태 판단, 같은 키 · 다른 본문 판정(§6.1 422), 미래 시각 판정(§2.4), `approvedAt` 마이크로초 절단, `txnId`(ULID) 생성, `amount > 0` 검증 |
+| application | 승인 핸들러가 §6.1 1~5단계를 진행한다. 트랜잭션은 단계마다 `TransactionPort`로 짧게 열고, 발행(4단계)은 트랜잭션 밖이다. UNIQUE 위반이면 1단계부터 최대 3회 다시 읽는다 |
+| outbound 포트 | persistence(원장 조회 · 추가), message(승인 이벤트 발행, ack 대기) |
+| 예외 | `FakePgErrorCode`: `INVALID_PAYMENT_REQUEST` → `ValidationException`(400), `IDEMPOTENCY_KEY_MISMATCH` → `UnprocessableException`(422), `PG_UNAVAILABLE` → `UnavailableException`(503) |
 
-**레이어 우선**으로 나눈다 (2026-10-22). 최상위 패키지가 레이어이고, 그 아래에 기능(`payment` …)을 둔다. FDS 서비스의 application이 레이어 우선인 것과 같은 방향이다.
+### 8.2 traffic-bot
 
-**traffic-bot 패키지 (2026-10-26)**
-
-```
-com.gijun.fds.trafficbot/
-├─ TrafficBotApplication.kt
-├─ domain/
-│   ├─ clock/     SimulationClock                          가상 now, CATCH_UP → REALTIME 전환 (벽시계는 Clock 주입)
-│   ├─ persona/   Persona · PersonaSpecModel · AmountSampler · ArrivalSampler
-│   ├─ user/      UserModel · ApprovalHistoryModel         자격(n, spanDays)과 90일 최대치 (§4.1)
-│   ├─ scenario/  InjectionPlanModel · InjectionPlanner     seed → 주입 계획 (§4.1)
-│   ├─ payment/   PaymentModel · IdempotencyKeys            거래 1건(사용자 · 순번 · 금액 · 가상 시각 · 시나리오), 결정적 키 (§4.2)
-│   └─ run/       RunSpecModel · RunStatus · RunProgressModel · RunRandom
-├─ service/
-│   ├─ run/       RunService                                실행 1개 보장, 시작 · 조회 · rate · 주입 · 정지 (§5.1)
-│   └─ traffic/   TrafficGenerator                          사용자별 다음 거래 큐, 처리량 상한, 작업자, 재시도, 정답 발행
-├─ web/run/       RunRoutes.kt · v1/RunDtos.kt
-├─ infrastructure/
-│   ├─ client/fakepg/  FakePgClient · v1/PaymentDtos.kt
-│   └─ kafka/          TrafficBotKafka · GroundTruthPublisher · RunStartedPublisher
-└─ exception/     TrafficBotException
-```
+| domain 애그리거트 | 내용 |
+|---|---|
+| `clock` | `SimulationClock`: 가상 now, `CATCH_UP` → `REALTIME` 전환 (벽시계는 `Clock` 주입) |
+| `persona` | `Persona` · `PersonaSpecModel` · 금액 · 도착 sampler |
+| `user` | 사용자 · 집단 · 승인 이력. 자격(`n`, `spanDays`)과 90일 최대치 (§4.1) |
+| `scenario` | 주입 계획: seed → 사용자별 주입 (§4.1) |
+| `payment` | 거래 1건(사용자 · 순번 · 금액 · 가상 시각 · 시나리오), 결정적 `Idempotency-Key` (§4.2) |
+| `run` | 실행 명세 · 상태 · 진행 · `RunRandom` |
 
 - **난수는 `RunRandom` 한 곳에서만 만든다.** seed와 사용자 번호로 사용자별 `Random`을 파생하고, sampler · planner는 `Random`을 인자로만 받는다. 작업자가 여러 개라 전역 난수 하나를 나눠 쓰면 소비 순서가 실행마다 달라져 §2.3 재현성이 깨진다. 503 재시도는 난수를 소비하지 않는다.
-- `service/run`(제어 · 상태 전이)과 `service/traffic`(거래 생성 · 전송)을 나눈다. 테스트 대상이 다르다: 앞은 상태 전이와 409, 뒤는 사용자별 순서와 재현성.
-- 인터페이스로 빼는 것은 `GroundTruthPublisher` · `RunStartedPublisher`뿐이다 (§8.2). `FakePgClient`는 구현 하나만 두고, 테스트에서는 Ktor `MockEngine`으로 503 · 지연을 흉내 낸다.
+- application은 **실행 제어**(시작 · 조회 · 대기열 · 취소 · 상태 전이 · 409, §5.1 · §5.6)와 **거래 생성 · 전송**(사용자별 다음 거래, 처리량 상한, 작업자, 재시도, 정답 발행)을 다른 핸들러로 나눈다. 테스트 대상이 다르다: 앞은 상태 전이와 409, 뒤는 사용자별 순서와 재현성.
+- outbound 포트: fake-pg client(`@HttpExchange`, 200 · 400 · 422 · 503을 결과 타입으로 바꾼다, ADR-0013), message(정답 · 실행 명세 발행).
 
-**traffic-bot domain 모델과 타입 (2026-10-26)**
+**domain 모델과 타입**
 
 | 대상 | 타입 | 이유 |
 |---|---|---|
-| 공용 값 | contracts `UserId` · `TxnId` · `Money` · `Scenario` · `SimulationPhase` | 봇에 같은 타입을 다시 만들지 않는다 (§8.2) |
+| 공용 값 | contracts `UserId` · `TxnId` · `Money` · `Scenario` · `SimulationPhase` | 봇에 같은 타입을 다시 만들지 않는다 |
 | 거래 금액 | `Money` | 금액에 부동소수점 금지 |
 | 금액 파라미터 (중앙값 · 고정 금액) · 이력 금액 | `Long` (KRW) | `PersonaSpecV1`과 같다. 이력은 KRW만이라 통화를 들고 다니지 않는다 |
 | 통계 값 (σ · λ · spike 배수 · drift 배수) | `Double` | 계산할 때만. `Double → Long` 금액 변환은 **한 함수**(100원 반올림, 최소 100원)에서만 한다 |
@@ -537,7 +508,7 @@ com.gijun.fds.trafficbot/
 
 | 패키지 | 모델 |
 |---|---|
-| `run` | `RunSpecModel`(`toRunStartedV1()`) · `RunRandom`(`forPopulation` · `forPlan` · `forUser(index)` · `forRealtime`, SplitMix64로 스트림 분리) · `RunStatus` · `RunProgressModel`(조회용 불변 스냅샷, 실제 카운터는 service) |
+| `run` | `RunSpecModel`(`toRunStartedV1()`) · `RunRandom`(`forPopulation` · `forPlan` · `forUser(index)` · `forRealtime`, SplitMix64로 스트림 분리) · `RunStatus` · `RunProgressModel`(조회용 불변 스냅샷, 실제 카운터는 application) |
 | `clock` | `SimulationClock`(`start` · `now` · `phaseAt` · `advanceTo`, 벽시계를 넘으면 거부) |
 | `persona` | `Persona` · `PersonaSpecModel`(`toSpecV1()`) · `MerchantModel` · `AmountSampler`(Box–Muller 직접 구현: Kotlin `Random`에 `nextGaussian`이 없다) · `ArrivalSampler` |
 | `user` | `UserModel` · `UserCohort` · `Channel` · `UserPopulation` · `EligibilityRule` · `ApprovalHistoryModel`(`ApprovalRecord` 목록) · `UserTrafficModel`(`nextAt` · `next(phase)` · `onApproved`) |
@@ -546,17 +517,4 @@ com.gijun.fds.trafficbot/
 
 - 불변 모델은 `data class`, 상태가 바뀌는 것(`UserTrafficModel` · `ApprovalHistoryModel` · `SimulationClock`)은 상태를 `private`으로 둔 `class`다. 사용자별 상태는 작업자 하나만 만지므로 동기화하지 않는다.
 - 거래 한 건(`PaymentModel`)은 보내기 전에 전부 정한다. 재시도는 같은 객체를 다시 보내고 난수를 소비하지 않는다.
-- 검증 실패는 `require`로 던지고 web이 400으로 바꾼다 (fake-pg와 같다).
-
-### 8.2 지키는 것 (최소한)
-- **의존 방향은 `web → service → domain`, `service → infrastructure`** 다. 거꾸로 부르지 않고, `domain`은 아무 레이어도 부르지 않는다.
-- **`domain`·`service`는 Ktor·Exposed·kafka-clients 타입을 쓰지 않는다.** 표 정의와 SQL은 `infrastructure/persistence`에만, `ProducerRecord`는 `infrastructure/kafka`에만 둔다. 값 타입은 contracts의 `UserId`·`TxnId`·`Money`를 쓴다.
-- 모델 이름은 FDS와 같이 `<Name>Model`이다 (`PaymentLedgerEntryModel`). Table은 `toModel(row)`·`assign(statement, model)`을 같은 파일에 둔다.
-- 트랜잭션은 서비스가 연다 (앱 안의 작은 헬퍼, §6 · ADR-0002). Repository는 트랜잭션을 열지 않는다.
-- 포트 인터페이스는 만들지 않는다. 서비스는 Repository·producer 구현을 직접 받는다. **테스트에서 바꿔 끼워야 하는 것**(예: 발행 실패를 흉내 낼 producer)만 인터페이스로 뺀다.
-- DI 프레임워크는 쓰지 않는다. `<App>Application.kt`의 `module()`에서 생성자로 연결한다.
-- `libs/shared`를 쓰지 않는다는 규칙(ADR-0002)과 Kotest·ktlint 같은 코드 컨벤션(`code-convention.md`)은 그대로 적용한다.
-
-### 8.3 기각한 대안
-- **FDS와 같은 헥사고날**: UseCase·Command·Result·포트가 기능마다 붙어 바깥 흉내 앱 치고 무겁다. Konsist 규칙도 FDS 서비스용이다.
-- **domain을 Gradle 모듈로 분리** (`fake-pg/domain`): 판정 로직이 작아 모듈 경계로 얻는 것이 없다. 위 의존 규칙은 패키지로 지킨다.
+- 검증 실패는 `ValidationException`을 상속한 앱 예외로 던진다 (400, CLAUDE.md 예외 규칙).

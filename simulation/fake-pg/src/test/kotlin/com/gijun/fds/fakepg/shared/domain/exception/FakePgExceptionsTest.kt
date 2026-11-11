@@ -8,7 +8,7 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import java.util.UUID
 
-class PaymentExceptionsTest :
+class FakePgExceptionsTest :
     FunSpec({
         val handler = GlobalExceptionHandler()
         val idempotencyKey = UUID.fromString("0f8c2b1e-3a4d-4e5f-8a9b-1c2d3e4f5a6b")

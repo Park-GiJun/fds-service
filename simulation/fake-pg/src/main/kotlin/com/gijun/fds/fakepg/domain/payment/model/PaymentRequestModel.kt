@@ -2,16 +2,29 @@ package com.gijun.fds.fakepg.domain.payment.model
 
 import com.gijun.fds.contracts.vo.Money
 import com.gijun.fds.contracts.vo.UserId
+import com.gijun.fds.fakepg.domain.payment.enums.Channel
 import java.time.Instant
-import java.util.UUID
 
 data class PaymentRequestModel(
-    val idempotencyKey: UUID,
     val userId: UserId,
+    val merchantId: String,
+    val mcc: String,
     val money: Money,
+    val channel: Channel,
+    val country: String,
+    val cardMasked: String,
     val simulatedApprovedAt: Instant?,
 ) {
     init {
-        require(money.amount > 0) { "amount must be positive: ${money.amount}" }
+        require(money.amount > 0) { "결제 금액은 0보다 커야 한다: ${money.amount}" }
+        require(MCC.matches(mcc)) { "mcc 는 숫자 4자리여야 한다: $mcc" }
+        require(COUNTRY.matches(country)) { "country 는 대문자 2자리여야 한다: $country" }
+        require(merchantId.isNotBlank()) { "merchantId 는 비어 있을 수 없다" }
+        require(cardMasked.isNotBlank()) { "cardMasked 는 비어 있을 수 없다" }
+    }
+
+    companion object {
+        private val MCC = Regex("""\d{4}""")
+        private val COUNTRY = Regex("[A-Z]{2}")
     }
 }

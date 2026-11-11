@@ -1,7 +1,6 @@
 package com.gijun.fds.fakepg.domain.payment.enums
 
-enum class EntryType {
+enum class PaymentLedgerEntryType {
     AUTHORIZED,
-    DECLINED,
     PUBLISHED,
 }

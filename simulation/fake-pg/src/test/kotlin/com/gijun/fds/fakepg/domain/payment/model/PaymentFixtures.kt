@@ -3,7 +3,8 @@ package com.gijun.fds.fakepg.domain.payment.model
 import com.gijun.fds.contracts.vo.Money
 import com.gijun.fds.contracts.vo.TxnId
 import com.gijun.fds.contracts.vo.UserId
-import com.gijun.fds.fakepg.domain.payment.enums.EntryType
+import com.gijun.fds.fakepg.domain.payment.enums.Channel
+import com.gijun.fds.fakepg.domain.payment.enums.PaymentLedgerEntryType
 import java.time.Instant
 import java.util.UUID
 
@@ -16,36 +17,44 @@ object PaymentFixtures {
     val APPROVED_AT: Instant = Instant.parse("2026-11-10T03:12:45.123456Z")
 
     fun request(
-        idempotencyKey: UUID = IDEMPOTENCY_KEY,
         userId: UserId = USER_ID,
+        merchantId: String = "m_smoke_0001",
+        mcc: String = "5411",
         money: Money = MONEY,
+        channel: Channel = Channel.ONLINE,
+        country: String = "KR",
+        cardMasked: String = "1234-****-****-5678",
         simulatedApprovedAt: Instant? = null,
     ): PaymentRequestModel =
         PaymentRequestModel(
-            idempotencyKey = idempotencyKey,
             userId = userId,
+            merchantId = merchantId,
+            mcc = mcc,
             money = money,
+            channel = channel,
+            country = country,
+            cardMasked = cardMasked,
             simulatedApprovedAt = simulatedApprovedAt,
         )
 
     fun entry(
-        entryType: EntryType,
+        type: PaymentLedgerEntryType,
         idempotencyKey: UUID = IDEMPOTENCY_KEY,
-        txnId: TxnId? = TXN_ID,
+        txnId: TxnId = TXN_ID,
         userId: UserId = USER_ID,
         money: Money = MONEY,
         approvedAt: Instant? = APPROVED_AT,
-    ): LedgerEntryModel =
-        LedgerEntryModel(
+    ): PaymentLedgerEntryModel =
+        PaymentLedgerEntryModel(
             idempotencyKey = idempotencyKey,
-            entryType = entryType,
+            type = type,
             txnId = txnId,
             userId = userId,
             money = money,
             approvedAt = approvedAt,
         )
 
-    fun authorized(): LedgerEntryModel = entry(EntryType.AUTHORIZED)
+    fun authorized(): PaymentLedgerEntryModel = entry(PaymentLedgerEntryType.AUTHORIZED)
 
-    fun published(): LedgerEntryModel = entry(EntryType.PUBLISHED)
+    fun published(): PaymentLedgerEntryModel = entry(PaymentLedgerEntryType.PUBLISHED)
 }

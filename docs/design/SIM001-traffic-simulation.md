@@ -471,10 +471,10 @@ traffic-bot 쪽 클라이언트는 ADR-0013 "구현 스택"대로 `@HttpExchange
 
 | 위치 | 내용 |
 |---|---|
-| domain `payment` | 결제 원장(naming §1 `PaymentLedger` · `LedgerEntry` · `EntryType` · `LedgerState`). 한 키의 기록들로 현재 상태 판단, 같은 키 · 다른 본문 판정(§6.1 422), 미래 시각 판정(§2.4), `approvedAt` 마이크로초 절단, `txnId`(ULID) 생성, `amount > 0` 검증 |
+| domain `payment` | 결제 원장(naming §1 `PaymentLedger` · `PaymentLedgerEntry` · `PaymentLedgerEntryType` · `PaymentLedgerState` · `PaymentLedgerDecision`). 한 키의 기록들로 현재 상태 판단과 다음 동작 판정, 같은 키 · 다른 본문 판정(§6.1 422), 미래 시각 판정(§2.4), `approvedAt` 마이크로초 절단, `txnId`(ULID) 생성, `amount > 0` 검증 |
 | application | 승인 핸들러가 §6.1 1~5단계를 진행한다. 트랜잭션은 단계마다 `TransactionPort`로 짧게 열고, 발행(4단계)은 트랜잭션 밖이다. UNIQUE 위반이면 1단계부터 최대 3회 다시 읽는다 |
 | outbound 포트 | persistence(원장 조회 · 추가, 아래), message(승인 이벤트 발행, ack 대기) |
-| 예외 | `FakePgErrorCode`(app `shared/domain/exception`): `INVALID_PAYMENT_REQUEST` → `ValidationException`(400), `IDEMPOTENCY_KEY_MISMATCH` → `UnprocessableException`(422), `PG_UNAVAILABLE` → `UnavailableException`(503) |
+| 예외 | `FakePgErrorCode` · `FakePgExceptions.kt`(app `shared/domain/exception`): `INVALID_PAYMENT_REQUEST` → `ValidationException`(400), `IDEMPOTENCY_KEY_MISMATCH` → `UnprocessableException`(422), `PG_UNAVAILABLE` → `UnavailableException`(503) |
 
 - **domain은 HTTP 오류 코드를 모른다.** 값 검증은 `require`(`IllegalArgumentException`)로 하고, 같은 키 · 다른 본문은 예외가 아니라 판정 값(`KeyMismatch`)으로 돌려준다. application 핸들러가 domain을 부르는 곳에서 `IllegalArgumentException`을 `INVALID_PAYMENT_REQUEST`(400)로, `KeyMismatch`를 `IDEMPOTENCY_KEY_MISMATCH`(422)로 바꾼다. 바꾸지 않은 `IllegalArgumentException`은 `GlobalExceptionHandler`에서 500이 되므로 빠뜨리면 안 된다.
 - 기각: domain이 kernel `ValidationException`을 직접 던지는 안. 에러코드 enum(`FakePgErrorCode`)이 app 모듈에 있어서 domain이 참조할 수 없다.
@@ -483,8 +483,8 @@ traffic-bot 쪽 클라이언트는 ADR-0013 "구현 스택"대로 `@HttpExchange
 
 | 포트 | 메서드 | 내용 |
 |---|---|---|
-| `PaymentLedgerQueryPersistencePort` | `findByIdempotencyKey(UUID): List<LedgerEntryModel>` | 그 키의 기록 전부. 순서는 보장하지 않는다 (`LedgerState`가 순서에 의존하지 않는다). `LedgerState`는 핸들러가 만든다 |
-| `PaymentLedgerCommandPersistencePort` | `append(LedgerEntryModel): LedgerAppendResult` | 기록 한 줄 추가. `LedgerAppendResult`는 `Appended` / `Conflict` sealed 결과다 |
+| `PaymentLedgerQueryPersistencePort` | `findByIdempotencyKey(UUID): List<PaymentLedgerEntryModel>` | 그 키의 기록 전부. 순서는 보장하지 않는다 (`PaymentLedgerStateModel`이 순서에 의존하지 않는다). `PaymentLedgerStateModel`은 핸들러가 만든다 |
+| `PaymentLedgerCommandPersistencePort` | `append(PaymentLedgerEntryModel): LedgerAppendResult` | 기록 한 줄 추가. `LedgerAppendResult`는 `Appended` / `Conflict` sealed 결과다 |
 
 - **UNIQUE 위반은 예외가 아니라 `Conflict`로 돌려준다.** 어댑터가 `ConstraintViolations.nameOf`로 아래 세 이름이면 `Conflict`, 그 밖의 예외(CHECK 위반 포함)는 다시 던진다. 핸들러는 `Conflict`면 1단계부터 다시 읽고, 3회를 넘으면 503 `PG_UNAVAILABLE`이다.
 

@@ -51,7 +51,7 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 | 실행 상태 | **RunStatus** `RUNNING` / `COMPLETED` / `STOPPED` / `FAILED` | 실행이 도는 중 / 끝까지 마침(`stopAfterCatchUp`) / 정지 요청으로 멈춤 / 오류로 멈춤. 구간(`SimulationPhase`)과 따로 둔다 (SIM001 §5.1) | RunState, Phase(구간과 혼동) |
 | 주입 | **Injection** | 봇이 시나리오 거래를 계획된 가상 시각(또는 실시간 즉석 요청)에 넣는 일 (SIM001 §4.1) | Attack, Fault(장애 주입과 혼동) |
 | 주입 계획 | **InjectionPlan** | 실행 시작 때 seed로 만든 "어떤 사용자 · 어떤 가상 시각 · 어떤 시나리오" 목록 | Schedule, Script |
-| 결제 원장 | **PaymentLedger** · `LedgerEntry` · `EntryType` · `LedgerState` | fake-pg의 append-only 결제 기록(`payment_ledger`). `LedgerEntry` = 기록 한 줄, `EntryType` = `AUTHORIZED` / `PUBLISHED`, `LedgerState` = 같은 `Idempotency-Key` 기록들로 계산한 현재 상태 (SIM001 §6.1) | PaymentHistory, PaymentLog |
+| 결제 원장 | **PaymentLedger** · `PaymentLedgerEntry` · `PaymentLedgerEntryType` · `PaymentLedgerState` · `PaymentLedgerDecision` | fake-pg의 append-only 결제 기록(`payment_ledger`). `PaymentLedgerEntry` = 기록 한 줄, `PaymentLedgerEntryType` = `AUTHORIZED` / `PUBLISHED`, `PaymentLedgerState` = 같은 `Idempotency-Key` 기록들로 계산한 현재 상태, `PaymentLedgerDecision` = 그 상태와 새 요청으로 정한 다음 동작(`AlreadyPublished` / `RetryPublish` / `NewAuthorization` / `KeyMismatch`). 모델 클래스는 `PaymentLedgerEntryModel` · `PaymentLedgerStateModel`이다 (SIM001 §6.1) | PaymentHistory, PaymentLog, 접두사 없는 `LedgerEntry` · `EntryType` · `LedgerState` · `LedgerDecision`(탐지 `Decision`과 혼동) |
 | 승인 이력 | **ApprovalHistory** · `ApprovalRecord` | 봇이 사용자별로 들고 있는 자기 승인 기록(`ApprovalRecord` = 시각 + 금액). 자격(`n`, `spanDays`)과 최근 90일 최대치를 여기서 계산한다. `SPIKE_10X` · `COLD_LARGE`는 넣지 않는다 (SIM001 §4.1) | SpendingProfile(detection 소유와 혼동), History |
 
 **축약 규칙**: 축약은 `txn`(Transaction) 하나만 허용하고, 식별자(`TxnId`, `txnId`, `txn_id`)에서만 쓴다. 클래스나 개념 이름은 풀어 쓴다(`TransactionModel`). 그 밖의 축약(`amt`, `eval`, `cfg`, `usr`)은 쓰지 않는다. 단 룰 ID의 카테고리 코드(§11)는 예외다.
@@ -74,6 +74,7 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 | 도메인 서비스 | 동작·개념 이름 (`AmountAnomalyEvaluator`, `BaselineCalculator`) | 클래스당 1파일 | `domain/<agg>/service/` |
 | 도메인 예외 | `<What>Exception` | **애그리거트별 묶음** `<Agg>Exceptions.kt` | `domain/<agg>/exception/` |
 | 에러코드 | `<Svc>ErrorCode` enum (서비스당 1개) | `<Svc>ErrorCode.kt` | `shared/domain/exception/` |
+| 서비스 예외 | `<What>Exception` (kernel 카테고리 상속, `<Svc>ErrorCode`를 쓰는 예외) | **서비스별 묶음** `<Svc>Exceptions.kt` (`FakePgExceptions.kt`) | `shared/domain/exception/` |
 | 커맨드 / 쿼리 | `<동사><명사>Command` / `…Query` | 묶음 `<Agg>Commands.kt` / `<Agg>Queries.kt` | `application/dto/command`, `…/query` |
 | 결과 | `<동사><명사>Result` (**UseCase마다 하나**) | 묶음 `<Agg>Results.kt` | `application/dto/result/` |
 | 인바운드 포트 | `<동사><명사>UseCase` | 묶음 `<Agg>CommandUseCases.kt` / `<Agg>QueryUseCases.kt` | `application/port/inbound/` |

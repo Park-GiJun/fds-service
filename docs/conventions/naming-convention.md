@@ -124,14 +124,14 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 
 | 대상 | 규칙 | 예 |
 |---|---|---|
-| 프로젝트 경로 | 디렉터리 그대로 | `:services:detection-service:domain`, `:services:detection-service:app` |
+| 프로젝트 경로 | 디렉터리 그대로 | `:services:detection-service`, `:simulation:fake-pg` (앱마다 모듈 하나, ADR-0019) |
 | `group` | **서비스마다 다르게** `com.gijun.fds.<svc>` (공유는 `com.gijun.fds`) | `com.gijun.fds.detection` |
 | bootJar 이름 | `<module>` (`archiveBaseName`) | `detection-service.jar` |
-| convention plugin id | `fds.<역할>` | `fds.kotlin`, `fds.spring-service`, `fds.domain`, `fds.ktor-app`, `fds.testing` |
+| convention plugin id | `fds.<역할>` | `fds.kotlin`, `fds.spring-service`, `fds.ktor-app`, `fds.testing` |
 | version catalog 키 | kebab-case, 라이브러리는 `<그룹>-<모듈>` | `exposed-r2dbc`, `kotest-property` |
 | Gradle 밖 모듈 (npm) | 디렉터리 이름 = `package.json`의 `name`. Gradle `settings`에 넣지 않는다 | `simulation/sim-console` (`"name": "sim-console"`) |
 
-> **왜 group을 서비스마다 나누나**: 서비스마다 `domain`, `app`이라는 같은 이름의 프로젝트가 생긴다. group까지 같으면 Gradle이 `com.gijun.fds:domain` 두 개를 같은 모듈로 보고 의존성 충돌로 처리할 수 있다. group을 나누면 좌표가 겹치지 않는다.
+> **왜 group을 서비스마다 나누나**: 산출물 좌표(`group:name`)가 서비스 단위로 읽히고, 이름이 같은 프로젝트가 생겨도 좌표가 겹치지 않는다.
 
 ## 4. 데이터베이스 (PostgreSQL)
 

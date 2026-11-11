@@ -116,8 +116,8 @@ DB 접근은 **Exposed DSL 하나**로 한다. 리포지토리 인터페이스, 
 
 | 모듈 | 담는 것 | 담지 않는 것 |
 |---|---|---|
-| `libs/kernel` | **순수 Kotlin**: sealed `DomainException` 카테고리와 `ErrorCode`. domain 모듈이 의존해도 되는 유일한 공유 모듈(contracts 제외) | 어떤 라이브러리 의존도 (Spring·Exposed·Kafka·Jackson 전부 금지) |
-| `libs/shared` | 기술 공통: `TransactionPort`, Exposed 헬퍼, `ConstraintViolations`, `GlobalExceptionHandler`, 공통 Kafka 기반(에러 핸들러, DLT, 토픽 검증), testFixtures `TestDatabase`. Spring 기능은 자동 설정으로 붙는다 | 도메인 지식 일체. domain 모듈은 shared 에 의존하지 않는다 |
+| `libs/kernel` | **순수 Kotlin**: sealed `DomainException` 카테고리와 `ErrorCode`. domain 패키지가 의존해도 되는 유일한 공유 모듈(contracts 제외) | 어떤 라이브러리 의존도 (Spring·Exposed·Kafka·Jackson 전부 금지) |
+| `libs/shared` | 기술 공통: `TransactionPort`, Exposed 헬퍼, `ConstraintViolations`, `GlobalExceptionHandler`, 공통 Kafka 기반(에러 핸들러, DLT, 토픽 검증), testFixtures `TestDatabase`. Spring 기능은 자동 설정으로 붙는다 | 도메인 지식 일체. domain 패키지는 shared 에 의존하지 않는다 |
 | `libs/contracts` | 서비스 간 **약속**: `FdsTopics`, envelope, 페이로드, 여러 서비스가 같은 뜻으로 쓰는 값(`UserId`, `TxnId`, `Money`), JSON 매퍼 설정 `ContractJson` (Jackson 의존은 허용) | Spring·R2DBC·Kafka 의존성, 한 서비스 안에서만 쓰는 값 |
 
 무언가를 넣고 싶어지면 **"두 서비스 사이의 약속인가, 한 서비스의 사정인가"** 를 먼저 따진다.
@@ -133,11 +133,11 @@ DB 접근은 **Exposed DSL 하나**로 한다. 리포지토리 인터페이스, 
 
 ```
 fds-service/
-├─ build-logic/               convention plugins (fds.kotlin · fds.spring-service · fds.domain · fds.ktor-app · fds.testing)
+├─ build-logic/               convention plugins (fds.kotlin · fds.spring-service · fds.ktor-app · fds.testing)
 ├─ gradle/libs.versions.toml  버전은 여기 한 곳에서만 관리
 ├─ platform/                  api-gateway
-├─ services/<svc>/{domain,app}
-├─ simulation/                fake-pg · traffic-bot (Spring Boot, {domain,app}) · quality-report (일회성 CLI)
+├─ services/<svc>             Gradle 모듈 하나 (domain은 패키지, ADR-0019)
+├─ simulation/                fake-pg · traffic-bot (Spring Boot, 모듈 하나) · quality-report (일회성 CLI)
 ├─ libs/                      kernel · shared · contracts
 ├─ infra/                     init-databases.sql · db/<svc>/V*.sql · kafka/create-topics.sh · compose.yaml(로컬 개발 + 품질 실행, SIM001 §7.5)
 ├─ deploy/                    docker-compose.yml · .env.example (실제 .env는 미추적)
@@ -163,11 +163,11 @@ fds-service/
 
 ## 서비스 내부 구조 (헥사고날 + CQRS, lab-server 승계)
 
-의존 방향은 항상 **바깥 → 안쪽**이다. domain과 application은 infrastructure를 모른다. Konsist 테스트로 강제한다.
+의존 방향은 항상 **바깥 → 안쪽**이다. domain과 application은 infrastructure를 모른다. 앱은 Gradle 모듈 하나이고 domain은 그 안의 패키지라, 방향은 **Konsist 테스트로 강제한다** (ADR-0019).
 
 ```
-services/<svc>/domain/   com.gijun.fds.<svc>.domain.<aggregate>/{model, vo, enums, service, exception}   ← 순수 Kotlin
-services/<svc>/app/      com.gijun.fds.<svc>/
+services/<svc>/   com.gijun.fds.<svc>/
+├─ domain/                 <aggregate>/{model, vo, enums, service, exception}   ← 순수 Kotlin (stdlib · kernel · contracts만)
 ├─ shared/                 domain/exception/<Svc>ErrorCode.kt · infrastructure/config · web/common/GlobalExceptionHandler.kt
 ├─ application/            레이어 우선 · 평면 (도메인 폴더 없음)
 │   ├─ dto/command/<Agg>Commands.kt · dto/query/<Agg>Queries.kt · dto/result/<Agg>Results.kt
@@ -199,7 +199,7 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 ## 시뮬레이션 규칙 (`simulation/*`)
 
 - 봇은 **자기가 심은 이상 거래의 정답**을 `sim.ground-truth.recorded.v1`에 발행한다. 시나리오 이름은 F001 §9 표를 따른다.
-- **시뮬레이션 앱도 Spring Boot(WebFlux + 코루틴) + 헥사고날이다** (ADR-0013, ADR-0016). 모듈은 `simulation/<app>/{domain,app}`이고, 패키지 구조·네이밍은 위 "서비스 내부 구조"를 그대로 따른다 (패키지 루트 `com.gijun.fds.fakepg` · `com.gijun.fds.trafficbot`).
+- **시뮬레이션 앱도 Spring Boot(WebFlux + 코루틴) + 헥사고날이다** (ADR-0013, ADR-0016). 모듈은 `simulation/<app>` 하나이고(ADR-0019), 패키지 구조·네이밍은 위 "서비스 내부 구조"를 그대로 따른다 (패키지 루트 `com.gijun.fds.fakepg` · `com.gijun.fds.trafficbot`).
 - 설정은 앱의 `application.yml` + env다. **두 앱 모두 `libs/shared`를 쓰되 `fds-common.yml`은 import하지 않는다.** Kafka는 **spring-kafka**(발행 ack 대기), 봇 → fake-pg 호출은 **`@HttpExchange`(`suspend`) + timeout 명시 `WebClient`** 다 (ADR-0013, 2026-11-03). 봇 → fake-pg `POST`는 규칙 1의 대상이 아니다 (FDS 바깥 시스템끼리의 결제 요청 흉내).
 - 봇의 금액 분포는 페르소나별 log-normal이다. 시나리오와 rate는 제어 API로 바꿀 수 있게 한다.
 - **봇 제어의 첫 클라이언트는 Discord이고 봇 제어 화면은 그다음이다** (SIM001 §5.5, 2026-10-27). Discord 어댑터도 명령을 커맨드로 바꿔 UseCase를 부르는 일만 한다. 봇 토큰은 env `DISCORD_BOT_TOKEN`으로만 받고 로그에 남기지 않는다. 어댑터는 traffic-bot의 `infrastructure/adapter/inbound/discord`, 라이브러리는 JDA, 명령은 슬래시 명령이다 (ADR-0013).
@@ -238,7 +238,7 @@ services/<svc>/app/      com.gijun.fds.<svc>/
 2. F001 정합성 불변식 1~7을 위반하는가 (특히 처리 순서, ack 시점, fire-and-forget)
 3. Kafka 소비자가 멱등인가, 멱등 기록이 도메인 변경과 같은 트랜잭션인가
 4. `@Transactional`, JDBC, 마이그레이션 라이브러리, Reactor Kafka, OpenFeign이 들어왔는가
-5. domain 모듈이 Spring/Exposed/Kafka를 import하는가, 금액에 부동소수점을 쓰는가, `Instant.now()`를 직접 부르는가
+5. domain 패키지가 Spring/Exposed/Kafka/Jackson · `libs/shared` · 같은 앱의 `shared`/`application`/`infrastructure`를 import하는가, 금액에 부동소수점을 쓰는가, `Instant.now()`를 직접 부르는가
 6. `contracts`에 한 서비스 사정이 들어갔는가, `shared`에 도메인 지식이 들어갔는가
 7. 이벤트 계약에서 필드 삭제나 의미 변경이 있는가 (→ 새 버전 토픽)
 8. 시크릿, webhook URL, 실제 PII가 들어갔는가

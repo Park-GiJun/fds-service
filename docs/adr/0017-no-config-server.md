@@ -13,7 +13,7 @@ Config Server를 쓰는 앱은 gateway, detection, alert 셋이고 환경은 홈
 - **설정은 앱의 `application.yml` + env다.** 시크릿 규칙(ADR-0008)은 그대로다. yml에는 `${ENV_NAME}` 자리표시자만 두고 fallback 기본값을 두지 않는다.
 - **FDS 서비스의 공통 설정은 `libs/shared`의 `fds-common.yml` 한 곳에 둔다.** Kafka 직렬화 · acks · idempotence, Redis, actuator 노출 범위가 들어간다. 서비스는 `spring.config.import: classpath:fds-common.yml`로 읽는다. 서비스 yml에는 포트, DB, group-id와 그 서비스만의 값을 둔다. "직렬화 설정은 한 곳"(ADR-0007)은 이렇게 지킨다.
 - **서비스 주소 `fds.services.<svc>.url`은 호출하는 앱의 yml에 둔다.** 지금은 gateway뿐이다. gateway는 `libs/shared`에 의존하지 않으므로 공통 yml을 읽지 않는다. 로컬 값은 `application-local.yml`로 덮는다.
-- **룰 임계값 `fds.rules.*`와 버전은 `services/detection-service/app/src/main/resources/application.yml`에 둔다.** 바꾸려면 PR 후 재배포한다.
+- **룰 임계값 `fds.rules.*`와 버전은 `services/detection-service/src/main/resources/application.yml`에 둔다.** 바꾸려면 PR 후 재배포한다.
 - **룰셋 적용은 기동 때 한 번이다.** ADR-0012의 대장 검증과 거부 시 부팅 실패는 그대로이고, refresh 중 동작은 없어진다.
 - 시뮬레이션 앱은 달라지지 않는다. 원래 Config Server에 붙지 않았고, 자기 `application.yml`에 설정을 둔다.
 

@@ -12,7 +12,6 @@
 | 방향 패키지 | `port/in`, `adapter/in` (백틱 필요) | **`port/inbound`, `port/outbound`, `adapter/inbound`, `adapter/outbound`** |
 | 포매터 | 없음 | **ktlint (`ktlint_official`) + `.editorconfig`**, 빌드에서 검사 |
 | 테스트 | JUnit5 + kotlin-test | **Kotest + MockK** (+ kotest-property) |
-| 도메인 모듈 | 서비스 모듈 안 패키지 | **별도 Gradle 모듈** (`services/<svc>/domain`) |
 | 그 외 | - | 위에 적지 않은 것은 lab-server와 같다 (`Model` 접미사, 핸들러 `@Service`, `TransactionPort`, 묶음 파일 …) |
 
 ---
@@ -22,6 +21,7 @@
 - **ktlint**를 Spotless로 붙인다. `build-logic`의 `fds.kotlin` convention plugin에서 모든 모듈에 적용한다.
   - `./gradlew spotlessApply`로 자동 수정하고, `check`에 `spotlessCheck`를 건다 (CI·커밋 전에 실패하면 고친다).
 - 스타일은 **`ktlint_official`**. 최대 줄 길이 140, 들여쓰기 4칸, 와일드카드 import 금지, **trailing comma 사용**(선언·호출 모두).
+- ktlint `filename` 규칙은 끈다(`ktlint_standard_filename = disabled`). 묶음 파일(`<Agg>Commands.kt` · `<Agg>Results.kt` · `<Agg>CommandUseCases.kt`, naming §2.2)은 클래스가 하나일 때도 묶음 이름을 쓴다.
 - 저장소 루트 `.editorconfig` (M0에서 추가):
 
 ```editorconfig
@@ -42,6 +42,7 @@ ij_kotlin_allow_trailing_comma_on_call_site = true
 ij_kotlin_imports_layout = *
 ij_kotlin_name_count_to_use_star_import = 2147483647
 ij_kotlin_name_count_to_use_star_import_for_members = 2147483647
+ktlint_standard_filename = disabled
 
 [*.{yml,yaml,json,md,sql}]
 indent_size = 2
@@ -59,9 +60,9 @@ trim_trailing_whitespace = false
 
 ## 3. 레이어별 규칙
 
-### 3.1 domain (별도 Gradle 모듈, 순수 Kotlin)
+### 3.1 domain (앱 모듈 안 패키지, 순수 Kotlin)
 
-- 의존은 Kotlin 표준 라이브러리, `libs/kernel`(예외 카테고리), `libs/contracts`의 값 타입뿐이다. **Spring · Exposed · Kafka · Jackson import 금지**(`fds.domain` 빌드 검사 + Konsist). `libs/shared`에는 의존하지 않는다.
+- 의존은 Kotlin 표준 라이브러리, `libs/kernel`(예외 카테고리), `libs/contracts`의 값 타입뿐이다. **Spring · Exposed · Kafka · Jackson import 금지**(Konsist, ADR-0019). `libs/shared`와 같은 앱의 `shared` · `application` · `infrastructure` 패키지도 import하지 않는다.
 - 모델은 **불변 `data class`** 다. 상태 변경은 `copy()`나 의미 있는 메서드(`fun markPending(): EvaluationModel`)로 새 인스턴스를 돌려준다. `var` 금지.
 - 저장 전 식별자가 없는 모델은 `id: Long?`(lab 방식)으로 둔다. 자연 키가 있으면(`TxnId`) 그것을 식별자로 쓴다.
 - 불변식은 **값 객체의 `init { require(...) }`** 에서 지킨다. 생성 경로가 여러 개면 `companion object { fun of(raw): X }`를 둔다.
@@ -160,7 +161,7 @@ trim_trailing_whitespace = false
 | architecture | 의존 방향, 금지 어노테이션 | Konsist |
 
 - MockK는 `relaxed = true`를 쓰지 않는다. 쓰지 않을 호출까지 조용히 통과시키면 순서 검증이 무의미해진다.
-- 테스트 데이터는 `<Model>Fixtures` `object`로 모으고 `testFixtures` 소스셋에 둔다. 기본값을 두고 필요한 필드만 `copy()`로 바꾼다.
+- 테스트 데이터는 `<Model>Fixtures` `object`로 모은다. 앱 안에서만 쓰면 `src/test`에, 다른 모듈이 쓰면(`libs/shared`의 `TestDatabase`) `testFixtures` 소스셋에 둔다. 기본값을 두고 필요한 필드만 `copy()`로 바꾼다.
 - 시간과 난수는 고정한다 (`Clock.fixed`, seed). 테스트에 `Instant.now()`가 보이면 고친다.
 - 테스트 파일 위치는 대상 클래스 패키지와 같게 두고, 이름은 `<대상>Test.kt`로 한다.
 

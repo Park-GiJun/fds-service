@@ -112,30 +112,28 @@ flowchart LR
 모든 Spring 서비스는 같은 레이아웃을 쓴다.
 
 ```
-services/detection-service/
-├── domain/        # Gradle 모듈. 순수 Kotlin. Spring·Exposed·Kafka 의존 금지
-│   └── com.gijun.fds.detection.domain.<aggregate>/{model, vo, enums, service, exception}
-└── app/           # Gradle 모듈. Spring Boot 앱
-    └── com.gijun.fds.detection/
-        ├── application/
-        │   ├── dto/{command, query, result}
-        │   ├── handler/          # UseCase 구현. TransactionPort 로 트랜잭션·멱등 경계를 정한다
-        │   ├── port/inbound/     # UseCase 인터페이스 (EvaluateTransactionUseCase …)
-        │   └── port/outbound/{persistence, message, cache, client}
-        ├── infrastructure/
-        │   ├── adapter/inbound/{web, message}
-        │   ├── adapter/outbound/{persistence, message, cache, client}
-        │   └── config/
-        └── shared/               # 서비스 안 공통 (ErrorCode enum, GlobalExceptionHandler)
+services/detection-service/   # Gradle 모듈 하나 (ADR-0019). Spring Boot 앱
+└── com.gijun.fds.detection/
+    ├── domain/<aggregate>/{model, vo, enums, service, exception}   # 순수 Kotlin. Spring·Exposed·Kafka 의존 금지 (Konsist)
+    ├── application/
+    │   ├── dto/{command, query, result}
+    │   ├── handler/          # UseCase 구현. TransactionPort 로 트랜잭션·멱등 경계를 정한다
+    │   ├── port/inbound/     # UseCase 인터페이스 (EvaluateTransactionUseCase …)
+    │   └── port/outbound/{persistence, message, cache, client}
+    ├── infrastructure/
+    │   ├── adapter/inbound/{web, message}
+    │   ├── adapter/outbound/{persistence, message, cache, client}
+    │   └── config/
+    └── shared/               # 서비스 안 공통 (ErrorCode enum, GlobalExceptionHandler)
 ```
 
 세부 네이밍과 코드 규칙은 [`docs/conventions/code-convention.md`](../conventions/code-convention.md)에 있다 (lab-server 컨벤션 승계).
 
-- `domain`을 **별도 Gradle 모듈**로 떼면 Spring 의존이 컴파일 단계에서 막힌다. 패키지 규칙(adapter→application→domain 방향)은 **Konsist 테스트**로 강제한다.
-- 공유 모듈은 셋이고, 섞지 않는다 (lab-server 규칙 승계 + domain 모듈 분리 때문에 kernel 추가).
+- 앱은 **Gradle 모듈 하나**이고 `domain`은 그 안의 패키지다 (ADR-0019). domain의 Spring 비의존과 패키지 규칙(adapter→application→domain 방향)은 **Konsist 테스트**로 강제한다.
+- 공유 모듈은 셋이고, 섞지 않는다 (lab-server 규칙 승계 + domain이 Spring 없이 예외를 상속하려고 kernel 추가).
   - `libs/contracts`: 토픽 이름 + 페이로드 + 여러 서비스가 같은 뜻으로 쓰는 값(`UserId`, `Money`). Spring/Kafka 의존 금지.
-  - `libs/kernel`: 순수 Kotlin 예외 카테고리(`DomainException`, `ErrorCode`). domain 모듈이 shared 없이 서비스 예외를 상속하려고 분리했다 (2026-10-18).
-  - `libs/shared`: 기술 공통 (`TransactionPort`, Exposed 헬퍼, `GlobalExceptionHandler`, Kafka 기반). 도메인 지식 금지. domain 모듈은 의존하지 않는다.
+  - `libs/kernel`: 순수 Kotlin 예외 카테고리(`DomainException`, `ErrorCode`). domain 패키지가 shared 없이 서비스 예외를 상속하려고 분리했다.
+  - `libs/shared`: 기술 공통 (`TransactionPort`, Exposed 헬퍼, `GlobalExceptionHandler`, Kafka 기반). 도메인 지식 금지. domain 패키지는 의존하지 않는다.
   - 무언가를 넣고 싶을 때는 "두 서비스 사이의 약속인가, 한 서비스의 사정인가"를 먼저 따진다.
 
 ### 저장소(monorepo) 레이아웃

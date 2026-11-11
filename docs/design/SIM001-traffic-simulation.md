@@ -465,7 +465,7 @@ traffic-bot 쪽 클라이언트는 ADR-0013 "구현 스택"대로 `@HttpExchange
 
 ## 8. 앱 내부 구조 (fake-pg · traffic-bot)
 
-두 앱은 FDS 서비스와 같은 Spring Boot(WebFlux + 코루틴) + 헥사고날이다 ([ADR-0013](../adr/0013-spring-hexagonal-for-simulation.md)). 모듈은 `simulation/<app>/{domain,app}`, 패키지 · 네이밍은 CLAUDE.md "서비스 내부 구조"를 그대로 따른다. 구현 스택(`libs/shared` 사용 · `fds-common.yml` 미import · spring-kafka · `@HttpExchange`)은 ADR-0013 "구현 스택"이 정본이다.
+두 앱은 FDS 서비스와 같은 Spring Boot(WebFlux + 코루틴) + 헥사고날이다 ([ADR-0013](../adr/0013-spring-hexagonal-for-simulation.md)). 모듈은 `simulation/<app>` 하나(ADR-0019), 패키지 · 네이밍은 CLAUDE.md "서비스 내부 구조"를 그대로 따른다. 구현 스택(`libs/shared` 사용 · `fds-common.yml` 미import · spring-kafka · `@HttpExchange`)은 ADR-0013 "구현 스택"이 정본이다.
 
 ### 8.1 fake-pg
 
@@ -474,10 +474,10 @@ traffic-bot 쪽 클라이언트는 ADR-0013 "구현 스택"대로 `@HttpExchange
 | domain `payment` | 결제 원장(naming §1 `PaymentLedger` · `PaymentLedgerEntry` · `PaymentLedgerEntryType` · `PaymentLedgerState` · `PaymentLedgerDecision`). 한 키의 기록들로 현재 상태 판단과 다음 동작 판정, 같은 키 · 다른 본문 판정(§6.1 422), 미래 시각 판정(§2.4), `approvedAt` 마이크로초 절단, `txnId`(ULID) 생성, `amount > 0` 검증 |
 | application | 승인 핸들러가 §6.1 1~5단계를 진행한다. 트랜잭션은 단계마다 `TransactionPort`로 짧게 열고, 발행(4단계)은 트랜잭션 밖이다. UNIQUE 위반이면 1단계부터 최대 3회 다시 읽는다 |
 | outbound 포트 | persistence(원장 조회 · 추가, 아래), message(승인 이벤트 발행, ack 대기) |
-| 예외 | `FakePgErrorCode` · `FakePgExceptions.kt`(app `shared/domain/exception`): `INVALID_PAYMENT_REQUEST` → `ValidationException`(400), `IDEMPOTENCY_KEY_MISMATCH` → `UnprocessableException`(422), `PG_UNAVAILABLE` → `UnavailableException`(503) |
+| 예외 | `FakePgErrorCode` · `FakePgExceptions.kt`(`shared/domain/exception`): `INVALID_PAYMENT_REQUEST` → `ValidationException`(400), `IDEMPOTENCY_KEY_MISMATCH` → `UnprocessableException`(422), `PG_UNAVAILABLE` → `UnavailableException`(503) |
 
 - **domain은 HTTP 오류 코드를 모른다.** 값 검증은 `require`(`IllegalArgumentException`)로 하고, 같은 키 · 다른 본문은 예외가 아니라 판정 값(`KeyMismatch`)으로 돌려준다. application 핸들러가 domain을 부르는 곳에서 `IllegalArgumentException`을 `INVALID_PAYMENT_REQUEST`(400)로, `KeyMismatch`를 `IDEMPOTENCY_KEY_MISMATCH`(422)로 바꾼다. 바꾸지 않은 `IllegalArgumentException`은 `GlobalExceptionHandler`에서 500이 되므로 빠뜨리면 안 된다.
-- 기각: domain이 kernel `ValidationException`을 직접 던지는 안. 에러코드 enum(`FakePgErrorCode`)이 app 모듈에 있어서 domain이 참조할 수 없다.
+- 기각: domain이 kernel `ValidationException`을 직접 던지는 안. 에러코드 enum(`FakePgErrorCode`)은 `shared/domain/exception` 패키지에 있고, domain 패키지는 그 패키지를 import하지 않는다 (ADR-0019 의존 방향).
 
 **원장 persistence 포트**
 

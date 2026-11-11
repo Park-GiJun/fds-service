@@ -15,6 +15,7 @@ ij_kotlin_allow_trailing_comma_on_call_site = true
 ij_kotlin_imports_layout = *
 ij_kotlin_name_count_to_use_star_import = 2147483647
 ij_kotlin_name_count_to_use_star_import_for_members = 2147483647
+ktlint_standard_filename = disabled
 
 [*.{yml,yaml,json,md,sql}]
 indent_size = 2

@@ -12,7 +12,7 @@ services:
       context: ..
       dockerfile: Dockerfile
       args:
-        MODULE: simulation:fake-pg:app
+        MODULE: simulation:fake-pg
         APP: fake-pg
     image: fds-fake-pg
     container_name: fds-fake-pg
@@ -32,7 +32,7 @@ services:
       context: ..
       dockerfile: Dockerfile
       args:
-        MODULE: simulation:traffic-bot:app
+        MODULE: simulation:traffic-bot
         APP: traffic-bot
     image: fds-traffic-bot
     container_name: fds-traffic-bot

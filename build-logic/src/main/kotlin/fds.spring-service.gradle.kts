@@ -26,9 +26,8 @@ dependencies {
     "testImplementation"(catalogLibrary("kotest-extensions-spring"))
 }
 
-val moduleName = if (project.name == "app") requireNotNull(project.parent).name else project.name
 tasks.named<BootJar>("bootJar") {
-    archiveFileName.set("$moduleName.jar")
+    archiveFileName.set("${project.name}.jar")
 }
 tasks.named<Jar>("jar") {
     enabled = false

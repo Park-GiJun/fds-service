@@ -16,8 +16,8 @@ include("libs:contracts")
 
 include("platform:api-gateway")
 
-include("services:detection-service:domain", "services:detection-service:app")
-include("services:alert-service:domain", "services:alert-service:app")
+include("services:detection-service")
+include("services:alert-service")
 
-include("simulation:fake-pg:domain", "simulation:fake-pg:app")
-include("simulation:traffic-bot:domain", "simulation:traffic-bot:app")
+include("simulation:fake-pg")
+include("simulation:traffic-bot")

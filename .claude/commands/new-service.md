@@ -110,7 +110,7 @@ src/main/kotlin/com/gijun/fds/<pkg>/
 └─ infrastructure/{adapter/inbound/{web,message}, adapter/outbound/{persistence,message,cache,client}, config}
 ```
 
-Konsist 아키텍처 테스트(`domain` 패키지 → Spring · Exposed · Kafka · Jackson · `libs/shared` 금지, 의존 방향)는 detection-service 의 것을 복사해 패키지만 바꾼다.
+Konsist 아키텍처 테스트(`domain` 패키지 → Spring · Exposed · Kafka · Jackson · `libs/shared` · 같은 앱 `shared`(`shared/domain/exception` 제외) 금지, 의존 방향)는 detection-service 의 것을 복사해 패키지만 바꾼다.
 
 ### 6. `settings.gradle.kts` 등록
 ```kotlin

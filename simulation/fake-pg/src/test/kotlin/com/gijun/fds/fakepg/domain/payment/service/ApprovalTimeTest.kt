@@ -1,5 +1,6 @@
 package com.gijun.fds.fakepg.domain.payment.service
 
+import com.gijun.fds.fakepg.shared.domain.exception.InvalidPaymentRequestException
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
@@ -30,7 +31,7 @@ class ApprovalTimeTest :
         }
 
         test("simulatedApprovedAt 이 현재 시각보다 1 나노초라도 미래면 거부한다") {
-            shouldThrow<IllegalArgumentException> {
+            shouldThrow<InvalidPaymentRequestException> {
                 ApprovalTime.resolve(simulatedApprovedAt = now.plusNanos(1), now = now)
             }
         }

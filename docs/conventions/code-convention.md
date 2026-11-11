@@ -88,6 +88,9 @@ trim_trailing_whitespace = false
   - 리스너는 **일반 함수**다 (`suspend` 금지, M0 S3 결과 · ADR-0009). 메서드 안에서만 `runBlocking(MDCContext()) { … }`로 UseCase 를 부르고, 끝난 뒤 `ack.acknowledge()` 한다. 이 경계를 application으로 내리지 않는다.
 - **Table**: `object <Agg>Table : Table("snake_case")`이고, 컬럼은 `infra/db/<svc>/` DDL과 **이름·순서를 그대로** 맞춘다. `toModel(row)`와 `assign(statement, model)`을 같이 둔다. `IdTable`과 DAO는 쓰지 않는다.
 - **PortAdapters**: 한 파일에 그 애그리거트·인프라의 Command/Query 어댑터를 함께 둔다. `@Component`.
+- **트랜잭션 안에서 제약 위반 예외를 잡아 삼키지 않는다.** PostgreSQL은 위반 뒤 그 트랜잭션을 aborted로 둔다. 그래서 `write { }`가 끝날 때 커밋이 실패하고, r2dbc-postgresql은 제약 이름 없는 `PostgresqlRollbackException`을 던진다. 같은 트랜잭션에서 앞서 쓴 것도 함께 롤백된다.
+  - 경합이 정상 갈래(예: 멱등 추가)면 위반을 일으키지 말고 `insertIgnore`(`ON CONFLICT DO NOTHING`)로 넣고 `insertedCount`로 판별한다 (SIM001 §8.1).
+  - 위반 자체를 판별해야 하면 예외를 `write { }` 밖으로 내보낸다. 받은 쪽이 `ConstraintViolations.nameOf(e)`로 제약 이름을 꺼낸다. `write { }` 밖으로 나온 예외에는 제약 이름이 남아 있다.
 - **외부 호출**(HTTP, Redis)은 timeout을 명시한다. 인프라 예외는 어댑터에서 분류해 넘긴다 (재시도 가능 여부, §5).
 
 ## 4. Kotlin 관용구

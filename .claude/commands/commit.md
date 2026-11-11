@@ -43,7 +43,7 @@ allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Agent
 
 | 경로 | scope |
 |---|---|
-| `services/<svc>/**` (domain + app 모듈 함께) | `<svc>` |
+| `services/<svc>/**` | `<svc>` |
 | `simulation/<app>/**` | `<app>` (`fake-pg`, `traffic-bot`) |
 | `platform/<app>/**` | `<app>` (`api-gateway`) |
 | `libs/<lib>/**` | `<lib>` (`contracts`, `shared`) |

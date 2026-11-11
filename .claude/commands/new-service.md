@@ -16,7 +16,7 @@ FDS 컨벤션(`docs/architecture/overview.md`, ADR 0003·0006·0007·0008)에 �
 
 - 서비스 이름: **`$1`** (예: `case`, `velocity`). 접미사 `-service` 는 붙이지 않는다.
   - 없으면 사용자에게 물어본다.
-  - 모듈 디렉터리 = `services/<name>-service/{domain,app}`,
+  - 모듈 디렉터리 = `services/<name>-service` (Gradle 모듈 하나, domain은 패키지, ADR-0019),
     패키지 = `com.gijun.fds.<nameCamel>`(하이픈 제거·소문자 한 단어. 예: `rule-admin` → `ruleadmin`),
     클래스 = `<NamePascal>ServiceApplication`.
 
@@ -28,25 +28,22 @@ FDS 컨벤션(`docs/architecture/overview.md`, ADR 0003·0006·0007·0008)에 �
   사용자가 만들지 않았으면) **중단**한다. 첫 서비스는 사용자가 직접 만들고, 이 커맨드는 그 모양을 복제한다.
 - **새 서비스가 정말 필요한지 먼저 묻는다.** N100 홈서버라 JVM 하나가 곧 메모리 예산이다(ADR-0008).
   새 기능은 먼저 detection-service / alert-service 중 어디에 속하는지 본다.
-- **다음 빈 포트:** `services/*/app/src/main/resources/application.yml` 의 `server.port` 를 모두 읽어(`Glob` + `Grep`)
+- **다음 빈 포트:** `services/*/src/main/resources/application.yml` 의 `server.port` 를 모두 읽어(`Glob` + `Grep`)
   도메인 서비스 대역(`19310`~`19319`, 현재 detection 19310 · alert 19312) 중 가장 큰 값 **+ 2** 를 쓴다.
   대역이 다 차면 중단하고 사용자와 포트 배정을 다시 정한다.
   플랫폼(1930x)과 시뮬레이션(1932x) 대역은 건너뛴다. ADR-0008 포트 표도 같이 갱신한다.
 - **Kafka 를 구독하는가 / 발행하는가**를 확인한다. 둘 중 하나라도 하면 9단계를 함께 진행한다.
 
 ### 1. Gradle 모듈 생성
-- `services/<name>-service/domain/build.gradle.kts`: `services/detection-service/domain/build.gradle.kts` 를 복사한다.
-  **Spring·Exposed·Kafka 의존을 넣지 않는다**(순수 Kotlin).
-- `services/<name>-service/app/build.gradle.kts`: `services/detection-service/app/build.gradle.kts` 를 복사한다.
+- `services/<name>-service/build.gradle.kts`: `services/detection-service/build.gradle.kts` 를 복사한다.
   빼먹으면 안 되는 의존성:
-  - `implementation(project(":services:<name>-service:domain"))`
-  - `implementation(project(":libs:shared"))`, `implementation(project(":libs:contracts"))`
+  - `implementation(project(":libs:shared"))`, `implementation(project(":libs:kernel"))`, `implementation(project(":libs:contracts"))`
   - `runtimeOnly("org.postgresql:r2dbc-postgresql")` — **드라이버는 이것 하나뿐이다.** 마이그레이션
     라이브러리(Flyway 등)를 넣지 마라. JDBC 가 딸려 들어온다. `spring-boot-starter-data-r2dbc` 도 넣지 않는다.
   - Config client. **Eureka client는 넣지 않는다** (ADR-0014).
   - `testImplementation(testFixtures(project(":libs:shared")))` — embedded-postgres `TestDatabase`.
 
-### 2. `…/app/src/main/kotlin/com/gijun/fds/<pkg>/<Pascal>ServiceApplication.kt`
+### 2. `…/src/main/kotlin/com/gijun/fds/<pkg>/<Pascal>ServiceApplication.kt`
 
 ```kotlin
 package com.gijun.fds.<pkg>
@@ -64,7 +61,7 @@ fun main(args: Array<String>) {
 }
 ```
 
-### 3. `…/app/src/main/resources/application.yml` (식별자 + 포트 / DB / 컨슈머 그룹만)
+### 3. `…/src/main/resources/application.yml` (식별자 + 포트 / DB / 컨슈머 그룹만)
 
 ```yaml
 server:
@@ -106,17 +103,18 @@ spring:
 ### 5. 헥사고날 패키지 골격 (빈 디렉터리 + `.gitkeep` 만)
 
 ```
-domain/src/main/kotlin/com/gijun/fds/<pkg>/          (model, rule, policy …)
-app/src/main/kotlin/com/gijun/fds/<pkg>/
+src/main/kotlin/com/gijun/fds/<pkg>/
+├─ domain/                 (<aggregate>/{model, vo, enums, service, exception})
+├─ shared/{domain/exception, infrastructure/config, web/common}
 ├─ application/{port/inbound, port/outbound, handler, dto}
 └─ infrastructure/{adapter/inbound/{web,message}, adapter/outbound/{persistence,message,cache,client}, config}
 ```
 
-Konsist 아키텍처 테스트(`domain` → Spring 금지, 의존 방향)는 detection-service 의 것을 복사해 패키지만 바꾼다.
+Konsist 아키텍처 테스트(`domain` 패키지 → Spring · Exposed · Kafka · Jackson · `libs/shared` 금지, 의존 방향)는 detection-service 의 것을 복사해 패키지만 바꾼다.
 
 ### 6. `settings.gradle.kts` 등록
 ```kotlin
-include("services:<name>-service:domain", "services:<name>-service:app")   // <역할>.  <PORT> / fds_<pkg>
+include("services:<name>-service")   // <역할>.  <PORT> / fds_<pkg>
 ```
 
 ### 7. `platform/api-gateway`의 `application.yml` 라우트 (운영자 API 를 노출할 때만)
@@ -142,7 +140,7 @@ include("services:<name>-service:domain", "services:<name>-service:app")   // <�
 4. `docs/architecture/overview.md` 의 컨텍스트 다이어그램과 서비스 표를 갱신한다.
 
 ### 10. 마무리 안내 (사용자에게 출력)
-- IDE Gradle 새로고침(또는 `.\gradlew.bat :services:<name>-service:app:build`).
+- IDE Gradle 새로고침(또는 `.\gradlew.bat :services:<name>-service:build`).
 - 공유 Postgres 에 `fds_<pkg>` database 를 만들고 `V1__init.sql` 을 적용해야 한다.
 - gateway 라우트를 바꿨다면 Config 반영 후 gateway 를 재시작해야 한다.
 - 생성 요약: 모듈 / 포트 / 패키지 / DB / 라우트 / Kafka 참여 여부를 표로 보고한다.

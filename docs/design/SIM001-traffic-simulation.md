@@ -307,7 +307,7 @@ Discord도 봇 제어 화면과 같은 위치다: **§5.1 제어 API의 클라�
 
 **구현 규칙**
 - **발행 ack를 기다리는 동안 DB 트랜잭션을 열어 두지 않는다.** 1(조회)·3(추가)·5(추가)는 각각 짧은 트랜잭션이고 4는 트랜잭션 밖이다. ack 대기(최대 `delivery-timeout-ms`)가 커넥션을 붙잡으면 동시 요청 몇 개로 풀이 바닥난다.
-- UNIQUE 위반으로 1단계부터 다시 읽는 재시도는 **최대 3회**다. 넘으면 503 `PG_UNAVAILABLE`.
+- UNIQUE 경합(추가가 0행)으로 1단계부터 다시 읽는 재시도는 **최대 3회**다. 넘으면 503 `PG_UNAVAILABLE`.
 - **같은 키, 다른 본문 → 422 `IDEMPOTENCY_KEY_MISMATCH`.** 재발행 이벤트는 원장에 없는 필드(`merchantId`·`mcc`·`channel`·`country`·`cardMasked`)를 그때 받은 요청에서 채우므로, 본문이 바뀌면 같은 `txnId`로 내용이 다른 이벤트가 나간다. 원장에 있는 `userId`·금액·통화만 비교한다. 원장에 없는 필드까지 막으려면 요청 해시 컬럼이 필요한데, 봇은 항상 같은 본문으로 재시도하므로 두지 않는다.
 - **발행 실패는 503 `PG_UNAVAILABLE`이다.** 봇은 같은 키로 재시도한다.
 - `approvedAt`은 **마이크로초로 자른다**(`simulatedApprovedAt` 포함). 원장 `TIMESTAMPTZ`가 마이크로초까지라, 자르지 않으면 첫 발행과 재발행의 `approvedAt`이 달라진다. `simulatedApprovedAt`의 미래 시각 검사는 새 판정(3의 새 `AUTHORIZED`)에서만 한다.
@@ -345,7 +345,7 @@ Discord도 봇 제어 화면과 같은 위치다: **§5.1 제어 API의 클라�
 
 - 4에서 ack를 못 받았지만 실제로는 기록된 경우, 재시도가 같은 `txnId`로 다시 발행한다. FDS는 멱등이라 문제없다.
 - 봇이 재시도를 포기하면 `AUTHORIZED`만 남고, 이벤트가 나갔을 수도 있다. 그 알림은 리포트에서 `UNKNOWN`이 된다.
-- **중복은 제약이 막는다.** 같은 키로 요청이 동시에 와서 2·3·5단계 추가가 겹치면 한쪽이 UNIQUE 위반으로 실패한다. 실패한 쪽은 제약 이름(`ConstraintViolations`와 같은 방식)으로 판별해 1단계부터 다시 읽는다. 판정 기록(`AUTHORIZED`/`DECLINED`)은 키당 하나뿐이라, 같은 키가 승인과 거절을 함께 갖는 일은 없다.
+- **중복은 제약이 막는다.** 같은 키로 요청이 동시에 와서 2·3·5단계 추가가 겹치면 한쪽은 UNIQUE에 막힌다. 추가는 `INSERT … ON CONFLICT DO NOTHING`이라 막힌 쪽은 오류 없이 0행이 되고, 0행이면 1단계부터 다시 읽는다 (§8.1). 판정 기록(`AUTHORIZED`/`DECLINED`)은 키당 하나뿐이라, 같은 키가 승인과 거절을 함께 갖는 일은 없다.
 - 기록 하나만 읽어도 무슨 결제인지 알 수 있도록 모든 기록에 `userId`·금액·통화를 싣는다 (원장 행은 자기 완결적이다).
 
 ```sql
@@ -472,7 +472,7 @@ traffic-bot 쪽 클라이언트는 ADR-0013 "구현 스택"대로 `@HttpExchange
 | 위치 | 내용 |
 |---|---|
 | domain `payment` | 결제 원장(naming §1 `PaymentLedger` · `PaymentLedgerEntry` · `PaymentLedgerEntryType` · `PaymentLedgerState` · `PaymentLedgerDecision`). 한 키의 기록들로 현재 상태 판단과 다음 동작 판정, 같은 키 · 다른 본문 판정(§6.1 422), 미래 시각 판정(§2.4), `approvedAt` 마이크로초 절단, `txnId`(ULID) 생성, `amount > 0` 검증 |
-| application | 승인 핸들러가 §6.1 1~5단계를 진행한다. 트랜잭션은 단계마다 `TransactionPort`로 짧게 열고, 발행(4단계)은 트랜잭션 밖이다. UNIQUE 위반이면 1단계부터 최대 3회 다시 읽는다 |
+| application | 승인 핸들러가 §6.1 1~5단계를 진행한다. 트랜잭션은 단계마다 `TransactionPort`로 짧게 열고, 발행(4단계)은 트랜잭션 밖이다. 추가가 `Conflict`(UNIQUE 경합)면 1단계부터 최대 3회 다시 읽는다 |
 | outbound 포트 | persistence(원장 조회 · 추가, 아래), message(승인 이벤트 발행, ack 대기) |
 | 예외 | `FakePgErrorCode` · `FakePgExceptions.kt`(`shared/domain/exception`): `INVALID_PAYMENT_REQUEST` → `ValidationException`(400), `IDEMPOTENCY_KEY_MISMATCH` → `UnprocessableException`(422), `PG_UNAVAILABLE` → `UnavailableException`(503) |
 
@@ -487,18 +487,18 @@ traffic-bot 쪽 클라이언트는 ADR-0013 "구현 스택"대로 `@HttpExchange
 | `PaymentLedgerQueryPersistencePort` | `findByIdempotencyKey(UUID): List<PaymentLedgerEntryModel>` | 그 키의 기록 전부. 순서는 보장하지 않는다 (`PaymentLedgerStateModel`이 순서에 의존하지 않는다). `PaymentLedgerStateModel`은 핸들러가 만든다 |
 | `PaymentLedgerCommandPersistencePort` | `append(PaymentLedgerEntryModel): LedgerAppendResult` | 기록 한 줄 추가. `LedgerAppendResult`는 `Appended` / `Conflict` sealed 결과다 |
 
-- **UNIQUE 위반은 예외가 아니라 `Conflict`로 돌려준다.** 어댑터가 `ConstraintViolations.nameOf`로 아래 세 이름이면 `Conflict`, 그 밖의 예외(CHECK 위반 포함)는 다시 던진다. 핸들러는 `Conflict`면 1단계부터 다시 읽고, 3회를 넘으면 503 `PG_UNAVAILABLE`이다.
+- **UNIQUE 경합은 예외가 아니라 `Conflict`로 돌려준다.** 어댑터는 `insertIgnore`(PostgreSQL `ON CONFLICT DO NOTHING`)로 추가하고, `insertedCount`가 0이면 `Conflict`, 1이면 `Appended`다. CHECK 위반은 `ON CONFLICT`가 막지 않으므로 예외로 그대로 나간다(버그). 핸들러는 `Conflict`면 1단계부터 다시 읽고, 3회를 넘으면 503 `PG_UNAVAILABLE`이다.
 
-| 제약 | 언제 | 처리 |
+| 0행이 되는 제약 | 언제 | 처리 |
 |---|---|---|
 | `uq_payment_ledger_key_decision` (부분 유니크 인덱스) | 같은 키 `AUTHORIZED` 동시 추가 | `Conflict` |
 | `uq_payment_ledger_key_entry` | 같은 키 `AUTHORIZED` 동시 추가, 같은 키 `PUBLISHED` 동시 추가 | `Conflict` |
 | `uq_payment_ledger_txn_entry` | 다른 키끼리 `txnId` 충돌 (사실상 없음). 다시 읽으면 새 `txnId`로 풀린다 | `Conflict` |
 
-- 같은 키 `AUTHORIZED` 경합은 `key_entry`와 `key_decision`에 함께 걸리고, PostgreSQL이 어느 이름을 보고할지는 정해져 있지 않다. 그래서 세 이름을 모두 같은 처리로 둔다. 테스트도 특정 이름이 아니라 세 이름 중 하나인지를 본다.
-- 어댑터가 `write { }` 안에서 위반을 잡으면 그 트랜잭션은 aborted 상태로 커밋 요청을 받는다. 단계마다 추가가 한 건뿐이라 잃는 것은 없다. `Conflict` 뒤 `write { }`가 정상으로 끝나고 다음 트랜잭션이 동작하는지는 `PaymentLedgerTableTest`에서 확인한다.
+- 세 제약은 모두 같은 처리라서 어느 제약에 막혔는지는 알 필요가 없다. 같은 키 `AUTHORIZED` 경합은 `key_entry`와 `key_decision`에 함께 걸린다.
+- `ON CONFLICT DO NOTHING`은 트랜잭션을 aborted로 만들지 않는다. 그래서 `Conflict` 뒤에도 `write { }`가 정상으로 커밋된다. `PaymentLedgerTableTest`에서 세 제약이 모두 `Conflict`가 되는지, `Conflict` 뒤 커밋과 다음 트랜잭션이 정상인지, CHECK 위반은 예외인지를 본다.
 - `Conflict`는 kernel `ConflictException`(409)과 다르다. 밖으로 나가는 응답이 아니라 핸들러 안의 재조회 신호다.
-- 기각: 어댑터가 예외를 던지고 핸들러가 잡는 안 (갈래가 둘인 결과는 sealed로 표현한다, code-convention §3.1). `insertIgnore`(`ON CONFLICT DO NOTHING`)로 행 수를 보는 안 (§6.1의 제약 이름 판별을 유지한다).
+- 기각: 어댑터가 `write { }` 안에서 UNIQUE 위반 예외를 잡아 `ConstraintViolations.nameOf`로 판별하는 안. 위반 뒤 트랜잭션이 aborted가 되어 커밋에서 r2dbc-postgresql이 `PostgresqlRollbackException`을 던지고, 그 예외에는 제약 이름이 없어 재조회 신호로 알아볼 수 없다(실제 PostgreSQL로 확인). savepoint로 추가를 감싸는 안(어댑터가 트랜잭션을 여는 셈이다). 어댑터가 예외를 던지고 핸들러가 `write` 밖에서 판별하는 안(포트가 sealed 결과를 돌려줄 수 없다, code-convention §3.1).
 
 ### 8.2 traffic-bot
 

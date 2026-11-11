@@ -12,7 +12,7 @@
 - [x] 5. `FakePgErrorCode` + 예외 3개(400 · 422 · 503, SIM001 §8.1) (사용자)
 - [ ] 6. 원장 이름 바꾸기를 코드에 맞춘다(naming §1 결제 원장 · §2.2 서비스 예외): `LedgerEntryModel` · `EntryType` · `LedgerState` · `LedgerDecision` 을 지우고 포트 · Table · 테스트 · fixture 참조를 바꾼다. `ApprovalTime`은 그대로 둔다(`ApprovedAtPolicy` 기각: 용어집에서 `Policy`는 금지 별칭이다). `PaymentExceptions.kt`는 `FakePgExceptions.kt` 하나로 합친다. 그다음 persistence: `PaymentLedgerTable`(`toModel` · `assign`) + 조회 · 추가 어댑터. UNIQUE 위반은 `ConstraintViolations.nameOf`로 판별해 `LedgerAppendResult.Conflict`로 돌려준다 (포트 모양 SIM001 §8.1). `PaymentLedgerTableTest`(`TestDatabase.migrated("fake-pg")`): 왕복, 세 UNIQUE 이름이 `Conflict`가 되는지(부분 인덱스 `uq_payment_ledger_key_decision`에서 `nameOf`가 인덱스 이름을 꺼내는지 포함), `Conflict` 뒤 `write { }`가 정상 종료되고 다음 트랜잭션이 동작하는지 (사용자)
 - [ ] 7. message: 승인 이벤트 발행 포트 + `KafkaTemplate` 어댑터 (ack 대기, key = `userId`, 레코드 timestamp 미지정, envelope `occurredAt = approvedAt`). 기동 시 토픽 검증(`RequiredTopics`). 발행 JSON을 contracts 스냅샷과 비교하는 테스트 (사용자)
-- [ ] 8. application: 승인 핸들러 §6.1 1~5단계. domain의 `IllegalArgumentException` → 400, `KeyMismatch` → 422로 바꾼다(SIM001 §8.1). 단계별 짧은 트랜잭션, 발행은 트랜잭션 밖, UNIQUE 재조회 최대 3회 → 503. 핸들러 테스트(진짜 DB + 발행 대역) (사용자)
+- [ ] 8. application: 승인 핸들러 §6.1 1~5단계. 입력 검증 400은 domain이 던진다. `KeyMismatch` → 422로 바꾼다(SIM001 §8.1). 단계별 짧은 트랜잭션, 발행은 트랜잭션 밖, UNIQUE 재조회 최대 3회 → 503. 핸들러 테스트(진짜 DB + 발행 대역) (사용자)
 - [ ] 9. web: `POST /v1/payments` WebAdapter + `PaymentDtos`. `Idempotency-Key`는 길이 36을 먼저 보고 `UUID.fromString`. 검사 순서는 §6.1 (사용자)
 - [ ] 10. 홈서버 DB · 브로커로 curl 확인 (아래 확인 기준) (사용자 실행, Claude 기록)
 - [ ] 11. traffic-bot 승인 클라이언트: `@HttpExchange` `POST /v1/payments`, response timeout은 fake-pg `delivery.timeout.ms`(10s)보다 길게(예: 15s), `/carry`용과 따로 (사용자)

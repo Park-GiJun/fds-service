@@ -62,7 +62,7 @@ trim_trailing_whitespace = false
 
 ### 3.1 domain (앱 모듈 안 패키지, 순수 Kotlin)
 
-- 의존은 Kotlin 표준 라이브러리, `libs/kernel`(예외 카테고리), `libs/contracts`의 값 타입뿐이다. **Spring · Exposed · Kafka · Jackson import 금지**(Konsist, ADR-0019). `libs/shared`와 같은 앱의 `shared` · `application` · `infrastructure` 패키지도 import하지 않는다.
+- 의존은 Kotlin 표준 라이브러리, `libs/kernel`(예외 카테고리), `libs/contracts`의 값 타입, 같은 앱의 `shared/domain/exception`(에러코드 · 앱 예외)뿐이다. **Spring · Exposed · Kafka · Jackson import 금지**(Konsist, ADR-0019). `libs/shared`와 같은 앱의 `application` · `infrastructure` · `shared/infrastructure` · `shared/web`은 import하지 않는다.
 - 모델은 **불변 `data class`** 다. 상태 변경은 `copy()`나 의미 있는 메서드(`fun markPending(): EvaluationModel`)로 새 인스턴스를 돌려준다. `var` 금지.
 - 저장 전 식별자가 없는 모델은 `id: Long?`(lab 방식)으로 둔다. 자연 키가 있으면(`TxnId`) 그것을 식별자로 쓴다.
 - 불변식은 **값 객체의 `init { require(...) }`** 에서 지킨다. 생성 경로가 여러 개면 `companion object { fun of(raw): X }`를 둔다.
@@ -114,7 +114,7 @@ trim_trailing_whitespace = false
 ## 6. 예외 · 에러 처리
 
 - 서비스 예외는 `libs/kernel`의 sealed `DomainException` 카테고리 중 하나를 상속한다. 도메인 예외(`domain/<agg>/exception/`)도 같다 — 그래서 카테고리는 domain 이 의존할 수 있는 순수 모듈(kernel)에 둔다. 예외가 생성자에서 `errorCode`와 메시지를 확정한다.
-- `require` = 잘못된 인자(→ 400 계열), `check` = 있어서는 안 되는 상태(버그). 도메인 규칙 위반은 도메인 예외로 던진다.
+- 요청 입력 검증 실패는 `ValidationException`을 상속한 앱 예외(400)로 domain이 직접 던진다. `require` = 불변식 · 설정 같은 잘못된 인자(버그, 500), `check` = 있어서는 안 되는 상태(버그). 도메인 규칙 위반은 도메인 예외로 던진다.
 - domain과 application에서 `Exception`/`Throwable`을 통째로 잡지 않는다. 잡는 곳은 어댑터 경계(인프라 오류 분류)와 전역 핸들러뿐이다.
 - Kafka 처리에서 예외를 두 종류로 나눈다:
   - **재시도 불가**(계약 위반, 역직렬화 실패, 금액 ≤ 0) → `NonRetryable` 표식 예외 → 바로 DLT

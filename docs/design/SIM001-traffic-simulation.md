@@ -476,8 +476,9 @@ traffic-bot 쪽 클라이언트는 ADR-0013 "구현 스택"대로 `@HttpExchange
 | outbound 포트 | persistence(원장 조회 · 추가, 아래), message(승인 이벤트 발행, ack 대기) |
 | 예외 | `FakePgErrorCode` · `FakePgExceptions.kt`(`shared/domain/exception`): `INVALID_PAYMENT_REQUEST` → `ValidationException`(400), `IDEMPOTENCY_KEY_MISMATCH` → `UnprocessableException`(422), `PG_UNAVAILABLE` → `UnavailableException`(503) |
 
-- **domain은 HTTP 오류 코드를 모른다.** 값 검증은 `require`(`IllegalArgumentException`)로 하고, 같은 키 · 다른 본문은 예외가 아니라 판정 값(`KeyMismatch`)으로 돌려준다. application 핸들러가 domain을 부르는 곳에서 `IllegalArgumentException`을 `INVALID_PAYMENT_REQUEST`(400)로, `KeyMismatch`를 `IDEMPOTENCY_KEY_MISMATCH`(422)로 바꾼다. 바꾸지 않은 `IllegalArgumentException`은 `GlobalExceptionHandler`에서 500이 되므로 빠뜨리면 안 된다.
-- 기각: domain이 kernel `ValidationException`을 직접 던지는 안. 에러코드 enum(`FakePgErrorCode`)은 `shared/domain/exception` 패키지에 있고, domain 패키지는 그 패키지를 import하지 않는다 (ADR-0019 의존 방향).
+- **요청 입력 검증은 domain이 `InvalidPaymentRequestException`(400)을 직접 던진다** (ADR-0019). 대상은 `PaymentRequestModel`의 값 검증(`amount > 0` · `mcc` · `country` · 빈 문자열)과 미래 `simulatedApprovedAt`(`ApprovalTime`)이다. 원장 상태 불변식(`PaymentLedgerStateModel.of`의 키 하나 · `AUTHORIZED` 없는 `PUBLISHED`)은 버그이므로 `require` · `check`로 두고 500이 된다.
+- **같은 키 · 다른 본문은 예외가 아니라 판정 값(`PaymentLedgerDecision.KeyMismatch`)이다.** 정상 갈래 중 하나라서 `decide`가 sealed 결과로 돌려주고, 핸들러가 `IdempotencyKeyMismatchException`(422)으로 바꾼다.
+- 기각: domain은 `require`로 두고 핸들러가 `IllegalArgumentException`을 400으로 바꾸는 안. 변환을 빠뜨리면 `GlobalExceptionHandler`에서 500이 되고, 모듈을 합친 뒤에는 domain이 에러코드를 볼 수 있어 우회할 이유가 없다.
 
 **원장 persistence 포트**
 
@@ -540,4 +541,4 @@ traffic-bot 쪽 클라이언트는 ADR-0013 "구현 스택"대로 `@HttpExchange
 
 - 불변 모델은 `data class`, 상태가 바뀌는 것(`UserTrafficModel` · `ApprovalHistoryModel` · `SimulationClock`)은 상태를 `private`으로 둔 `class`다. 사용자별 상태는 작업자 하나만 만지므로 동기화하지 않는다.
 - 거래 한 건(`PaymentModel`)은 보내기 전에 전부 정한다. 재시도는 같은 객체를 다시 보내고 난수를 소비하지 않는다.
-- 검증 실패는 fake-pg와 같다(§8.1): domain은 `require`로 던지고, application 핸들러가 `ValidationException`을 상속한 앱 예외(400)로 바꾼다.
+- 검증 실패는 fake-pg와 같다(§8.1): 요청 입력 검증은 domain이 `ValidationException`을 상속한 앱 예외(400)를 직접 던지고, 불변식 · 설정 검증(`PersonaSpecModel` · `EligibilityRule`)은 `require` · `check`다.

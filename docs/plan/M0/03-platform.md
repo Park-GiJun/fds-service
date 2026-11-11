@@ -6,7 +6,7 @@
 ## 단계
 
 ### 골격
-- [ ] 1. Konsist 규칙 (`libs/shared` testFixtures 또는 루트 테스트 모듈). domain 패키지 의존 금지(Spring · Exposed · Kafka · Jackson · `libs/shared` · 같은 앱 `shared`/`application`/`infrastructure`)가 첫 규칙이다 (ADR-0019, 모듈 분리 검사 `fds.domain`을 대신한다) (사용자)
+- [ ] 1. Konsist 규칙 (`libs/shared` testFixtures 또는 루트 테스트 모듈). domain 패키지 의존 금지(Spring · Exposed · Kafka · Jackson · `libs/shared` · 같은 앱 `application`/`infrastructure`/`shared`(`shared/domain/exception`은 허용))가 첫 규칙이다 (ADR-0019, 모듈 분리 검사 `fds.domain`을 대신한다) (사용자)
   - `..domain..`은 `org.springframework`, `org.jetbrains.exposed`, `org.apache.kafka`를 import하지 않는다
   - `..application..`은 `..infrastructure..`를 import하지 않는다
   - `@KafkaListener`는 `..adapter.inbound.message..`에만, `KafkaTemplate`은 `..adapter.outbound.message..`에만 쓴다

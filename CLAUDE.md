@@ -238,7 +238,7 @@ services/<svc>/   com.gijun.fds.<svc>/
 2. F001 정합성 불변식 1~7을 위반하는가 (특히 처리 순서, ack 시점, fire-and-forget)
 3. Kafka 소비자가 멱등인가, 멱등 기록이 도메인 변경과 같은 트랜잭션인가
 4. `@Transactional`, JDBC, 마이그레이션 라이브러리, Reactor Kafka, OpenFeign이 들어왔는가
-5. domain 패키지가 Spring/Exposed/Kafka/Jackson · `libs/shared` · 같은 앱의 `shared`/`application`/`infrastructure`를 import하는가, 금액에 부동소수점을 쓰는가, `Instant.now()`를 직접 부르는가
+5. domain 패키지가 Spring/Exposed/Kafka/Jackson · `libs/shared` · 같은 앱의 `application`/`infrastructure`/`shared`(`shared/domain/exception` 제외)를 import하는가, 금액에 부동소수점을 쓰는가, `Instant.now()`를 직접 부르는가
 6. `contracts`에 한 서비스 사정이 들어갔는가, `shared`에 도메인 지식이 들어갔는가
 7. 이벤트 계약에서 필드 삭제나 의미 변경이 있는가 (→ 새 버전 토픽)
 8. 시크릿, webhook URL, 실제 PII가 들어갔는가

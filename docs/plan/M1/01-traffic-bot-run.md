@@ -4,12 +4,12 @@
 > 끝나면: 종단 확인 3단계(Discord `/sim run <시나리오>` → 봇이 거래열을 fake-pg에 보내고 따라잡기 후 끝난다. 실행 중 두 번째 요청은 대기열에 쌓인다)가 닫힌다.
 > 순서: 미결 결정(2 · 3) → domain(1) → 핸들러(4 · 5) → 발행(6) → 제어 API(7) → Discord(8) → 종단 확인(9) → 공개 경로 · 배포 · 화면 · Slack(10~13).
 
-이미 있는 것: Discord `/echo` · `/carry` · `/pay`, `POST /api/sim/echo` · `POST /api/sim/payments`, fake-pg 승인 클라이언트(`PaymentCommandClientPort`), domain 모델 일부(`Persona` · `PersonaSpecModel` · `RunSpecModel` · `RunStatus` · `EligibilityRule`).
+이미 있는 것: Discord `/echo` · `/carry` · `/pay`, `POST /api/sim/echo` · `POST /api/sim/carry` · `POST /api/sim/payments`, 콘솔(`frontend/`: 셸 · 디자인 시스템 · 연결 확인 · 실행 현황 자리), fake-pg 승인 클라이언트(`PaymentCommandClientPort`), domain 모델 일부(`Persona` · `PersonaSpecModel` · `RunSpecModel` · `RunStatus` · `EligibilityRule`).
 
 ## 단계
 
 - [ ] 1. domain: `SimulationClock` · `RunRandom` · `IdempotencyKeys`(`dcadef0` 참고)와 persona · user · scenario · payment · run 모델 (SIM001 §8.2). 같은 seed → 같은 거래열 테스트 (사용자)
-- [ ] 2. 봇 제어 API 필드 이름 확정: SIM001 §5.1 필드 표에서 시작하고, 다르게 정하면 `lab-server` `FdsPage.kt`도 고친다 (사용자 결정, Claude 문서)
+- [ ] 2. 봇 제어 API 필드 이름 확정: SIM001 §5.1 필드 표에서 시작하고, 콘솔(`frontend/`)의 `api/SimApi` · `model/`과 같은 PR에서 맞춘다 (사용자 결정, Claude 문서)
 - [ ] 3. §5.6 미결 중 이 단계에 필요한 것부터 정한다: §5.1 전체 명세 실행과의 관계, 시나리오 실행 HTTP 경로, 채팅 adapter 3초 응답 제한 (사용자 결정, Claude 문서)
 - [ ] 4. 실행 제어 핸들러: 실행 하나 보장, 대기열(`RunQueue`) 넣기 · 꺼내기 · 취소를 원자적으로, 상한 초과 409, 상태 전이 (§5.1 · §5.6) (사용자)
 - [ ] 5. 거래 생성 · 전송 핸들러: 따라잡기, 사용자별 순서(§2.5), 처리량 상한, 작업자, 503 · timeout 같은 키 재시도, 재시도 소진 · 400 · 422 → `FAILED` (§2 · §5.1) (사용자)
@@ -18,9 +18,9 @@
 - [ ] 8. Discord `run` · `status` · `cancel` 명령 (§5.5 · §5.6). adapter는 커맨드로 바꿔 UseCase만 부른다 (사용자)
 - [ ] 9. 종단 확인 3단계 (사용자 실행, Claude 기록)
 - [ ] 9-1. 연결 확인 결제를 지운다: `RequestSmokePaymentUseCase` · `/pay` · `POST /api/sim/payments` · `sim.smoke-payment.*` · 용어집 `SmokePayment`. 승인 포트와 클라이언트는 남긴다 (SIM001 §5.5) (사용자, Claude 문서)
-- [ ] 10. 봇 제어 공개 경로 결정: SSH 터널 유지 / 중계 + 관리자 전용 + rate 상한 / 로그인만 (SIM001 §5.2) (사용자 결정)
-- [ ] 11. 봇 배포: dashboard가 닿는 Docker 네트워크, `lab-server` Secret에 `TRAFFIC_BOT_URL` (10에 따라) (사용자)
-- [ ] 12. 봇 제어 화면 종단 확인 (SIM001 §5.4, `lab-server` 작업)
+- [ ] 10. 봇 제어 공개 경로 결정: SSH 터널 유지 / 콘솔 앞에 인증 + rate 상한 (SIM001 §5.2) (사용자 결정)
+- [ ] 11. 콘솔 배포: `deploy/docker-compose.yml`에 `frontend`(nginx, `fds-net`, 호스트 포트 없음, `mem_limit`) 등록, Jenkins 빌드에 `frontend/Dockerfile` 추가 (10에 따라) (사용자)
+- [ ] 12. 콘솔 화면: `/sim/scenarios`(실행 요청 · 대기열 · 취소) · `/sim/runs`(진행 카운터)를 7의 API에 붙이고 종단 확인 (SIM001 §5.4) (사용자, 요청하면 Claude)
 - [ ] 13. Slack adapter (`inbound/slack`). 연결 방식 · 라이브러리 · env 이름을 먼저 정한다 (SIM001 §5.6 미결)
 
 ## 확인 기준

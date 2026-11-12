@@ -21,5 +21,6 @@
 | [0017](0017-no-config-server.md) | Config Server와 Spring Cloud Bus 미사용, 설정은 앱 yml + env, 공통 설정은 `libs/shared` | Accepted |
 | [0018](0018-grafana-observability.md) | Pinpoint 미사용, lab-server Grafana 스택(Loki 로그 · Tempo trace), Micrometer Tracing + OTLP | Accepted |
 | [0019](0019-single-module-per-app.md) | 서비스 · 시뮬레이션 앱은 Gradle 모듈 하나, domain은 패키지 + Konsist, `fds.domain` 미사용 | Accepted |
+| [0020](0020-in-repo-console-frontend.md) | 콘솔 프론트엔드를 이 저장소 `frontend/`에 둔다 (Kotlin/JS + Compose HTML, 별도 Gradle 빌드, `lab-server` FDS 탭 미사용) | Accepted |
 
 템플릿: 맥락 → 결정 → 대안 → 결과(트레이드오프)

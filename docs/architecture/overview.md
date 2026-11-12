@@ -18,7 +18,7 @@
 ```mermaid
 flowchart LR
   DSC["Discord<br/>(봇 제어 명령, 첫 클라이언트)"]
-  CON["봇 제어 화면<br/>(lab-server FDS 탭)"]
+  CON["콘솔<br/>(frontend, 봇 제어 · 운영자 화면)"]
 
   subgraph SIM["시뮬레이션 영역 (MSA 외부 시스템 역할, Spring Boot)"]
     BOT["traffic-bot<br/>코루틴 + 스케줄러"]
@@ -64,7 +64,7 @@ flowchart LR
 | `alert-service` | Spring Boot WebFlux + Coroutines | 알림 케이스 저장, 중복 억제, 발송, 운영자 피드백 | PG `fds_alert` |
 | `fake-pg` | Spring Boot WebFlux + Coroutines (헥사고날, ADR-0013) | 결제 승인 흉내, 승인 이벤트 발행 | PG `fds_fakepg` |
 | `traffic-bot` | Spring Boot WebFlux + Coroutines (헥사고날, ADR-0013) | 가상 사용자·거래 생성, 이상 시나리오 주입, 정답 발행 | 메모리 (DB 없음) |
-| 봇 제어 화면 | `lab-server` FDS 탭 (Kotlin/JS) | 봇 제어 API의 클라이언트일 뿐이다. 이 저장소에 두지 않고 `lab-server`에서 개발 · 배포한다 ([SIM001 §5.2 · §5.4](../design/SIM001-traffic-simulation.md)) | 없음 |
+| 콘솔 | `frontend/` (Kotlin/JS + Compose HTML, nginx) | 봇 제어 API의 클라이언트일 뿐이다. 상태를 갖지 않는다. 운영자 화면도 여기에 넣는다. [ADR-0020](../adr/0020-in-repo-console-frontend.md) |
 
 서비스 디스커버리(Eureka)는 쓰지 않는다. 서비스 주소는 설정 `fds.services.<svc>.url`(compose 서비스 이름 + 포트)로 준다 ([ADR-0014](../adr/0014-no-service-discovery.md), 2026-10-29).
 
@@ -87,7 +87,7 @@ flowchart LR
 | Kafka | `spring-kafka` (Reactor Kafka 미사용, lab-server와 동일) | 수동 ack, concurrency ≤ 파티션 수, 키 `userId`, String + JSON. [ADR-0007](../adr/0007-event-schema-format.md), [ADR-0009](../adr/0009-kafka-client.md) |
 | 캐시/상태 | Redis: **Redisson** / 로컬: **Caffeine** | 프로필 저장소. Lua 미사용, `RBatch` 원자 모드로 갱신. Caffeine은 읽기 위주 데이터만. [ADR-0010](../adr/0010-redis-client.md) |
 | 시뮬레이터 | Spring Boot 4.1 WebFlux + 헥사고날 | [ADR-0013](../adr/0013-spring-hexagonal-for-simulation.md), [ADR-0016](../adr/0016-back-to-spring-for-simulation.md) |
-| 봇 제어 화면 | `lab-server` FDS 탭 (이 저장소 밖) | 봇 제어 API 클라이언트일 뿐이다. [SIM001 §5.4](../design/SIM001-traffic-simulation.md) |
+| 콘솔 | Kotlin/JS + Compose HTML, 별도 Gradle 빌드(`frontend/`) | 봇 제어 API 클라이언트일 뿐이다. [ADR-0020](../adr/0020-in-repo-console-frontend.md), [SIM001 §5.4](../design/SIM001-traffic-simulation.md) |
 | 디스커버리/설정 | **Config Server · 디스커버리 없음**: 앱 yml + env, 공통 설정은 `libs/shared`의 `fds-common.yml`, 고정 URL `fds.services.<svc>.url` | N100 메모리 예산 주의. [ADR-0008](../adr/0008-homeserver-infra.md), [ADR-0014](../adr/0014-no-service-discovery.md), [ADR-0017](../adr/0017-no-config-server.md) |
 | 관측 | Micrometer Tracing(OTel bridge) + OTLP, 로그는 stdout JSON. 저장 · 화면은 lab-server Grafana · Loki · Tempo | Pinpoint 미사용. 코루틴 경계 trace 연속성은 S1에서 확인 (§7). [ADR-0018](../adr/0018-grafana-observability.md) |
 | 테스트 | Kotest(+ property) / MockK, embedded-postgres, Testcontainers(Redis/Kafka), Konsist | JUnit Platform 위에서 실행. [컨벤션 §9](../conventions/code-convention.md) |
@@ -186,7 +186,7 @@ fds-service/
 | 마일스톤 | 내용 | 완료 기준 |
 |---|---|---|
 | M0 | 저장소 골격, build-logic, version catalog, **fake-pg(결제 승인 · 이벤트 발행, M1에서 앞당김)**, gateway 기동, tracing(OTLP) 연동 확인 | curl 결제 → 승인 이벤트가 토픽에 쌓임. gateway가 고정 URL로 라우팅하고, Grafana(Tempo)에 trace가 보이며 Loki에서 같은 `traceId`로 로그가 묶임 |
-| M1 | traffic-bot · 제어 API · Discord 제어 → `lab-server` FDS 탭 연결 ([SIM001](../design/SIM001-traffic-simulation.md)) | 봇이 90일 따라잡기 후 실시간으로 전환하며 `payment.transaction.authorized.v1`이 쌓임. 같은 seed면 같은 거래열 |
+| M1 | traffic-bot · 제어 API · Discord 제어 → 콘솔(`frontend/`) 연결 ([SIM001](../design/SIM001-traffic-simulation.md)) | 봇이 90일 따라잡기 후 실시간으로 전환하며 `payment.transaction.authorized.v1`이 쌓임. 같은 seed면 같은 거래열 |
 | M2 | detection-service: 프로필 + R-AMT-001 | 주입한 SPIKE 시나리오가 `fds.alert.raised.v1`로 나옴 |
 | M3 | alert-service: 케이스 저장 + 중복 억제 + NotificationPort(Logging adapter) | 알림 1건 = 케이스 1건 (재처리해도 중복 없음) |
 | M4 | R-AMT-002(robust z), cold-start, 품질 리포트 | 시나리오별 precision/recall 리포트 |

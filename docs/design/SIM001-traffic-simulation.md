@@ -12,7 +12,7 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 | §2 | 시뮬레이션 시계와 콜드스타트 (따라잡기 구간) | 결정됨 |
 | §3 | 페르소나와 금액 분포 | 결정됨 |
 | §4 | 시나리오 주입과 정답 발행 시점 (시나리오 목록은 F001 §9) | 결정됨 |
-| §5 | 제어 API, 실행 명세(`sim.run.started.v1`), 봇 제어 화면(§5.4), 채팅 제어 클라이언트(§5.5), 시나리오 실행과 대기열(§5.6) | 결정됨. §5.2 공개 경로와 §5.6 미결 표가 남아 있다 |
+| §5 | 제어 API, 실행 명세(`sim.run.started.v1`), 콘솔(§5.4), 채팅 제어 클라이언트(§5.5), 시나리오 실행과 대기열(§5.6) | 결정됨. §5.2 공개 경로와 §5.6 미결 표가 남아 있다 |
 | §6 | fake-pg 결제 API, 승인–발행 정합성 (장애 주입 없음, §6.2) | 결정됨 |
 | §7 | 품질 리포트 (`simulation/quality-report`), 실행 간 FDS 상태 초기화 | 결정됨 |
 | §8 | 시뮬레이션 앱 내부 구조 (헥사고날, ADR-0013) | 결정됨 |
@@ -152,8 +152,9 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 | `GET /api/sim/runs/current` | 지금 메모리에 있는 실행(도는 중이거나 마지막에 끝난 것) 하나. 없으면 404. 봇 제어 화면이 화면을 다시 띄울 때 `runId` 없이 다시 읽는 용도다 (§5.4) |
 | `POST /api/sim/payments` | **연결 확인 결제**(§5.5 `/pay`). 본문 `{"amount": 10000, "idempotencyKey": "<UUID, 선택>"}`. 고정 사용자로 fake-pg 승인 1건을 보내고 `{"data":{"idempotencyKey","txnId","approvedAt"}}`를 돌려준다. Discord `/pay`와 같은 UseCase를 부른다. 시나리오 실행(§5.6)이 생기면 지운다 |
 | `POST /api/sim/echo` | 연결 확인용. 본문 `{"message": "..."}`을 `ApiResponse` 봉투(`{"data":{"message":…}}`)로 그대로 돌려준다. Discord `/echo`와 같은 UseCase를 부른다 |
+| `POST /api/sim/carry` | traffic-bot → fake-pg 연결 확인용. 본문 `{"message": "..."}`. 봇이 fake-pg `POST /v1/echo`(§6.3)로 보냈다가 `{"data":{"message","trafficBotReceivedAt","trafficBotTraceId","fakePgReceivedAt","fakePgTraceId"}}`로 돌려준다. Discord `/carry`와 같은 UseCase다. `trafficBotTraceId`는 WebAdapter가 자기 span에서 읽는다. fake-pg에 닿지 못하면 503 `FAKE_PG_UNAVAILABLE` |
 
-- **필드 이름.** `lab-server` FDS 탭이 아래 이름을 쓴다. 봇 제어 API는 이 표에서 시작하고, 다르게 정하면 저쪽 `FdsPage.kt`를 함께 고친다.
+- **필드 이름.** 콘솔(`frontend/`, §5.4)이 아래 이름을 쓴다. 봇 제어 API와 콘솔의 `api/` · `model/`을 같은 PR에서 맞춘다.
 
 | 경로 | 필드 |
 |---|---|
@@ -173,12 +174,12 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 ### 5.2 접근 경로
 봇은 FDS 바깥이라 gateway 뒤에 두지 않는다. 호스트에 포트를 노출하지 않는다(ADR-0008).
 
-**미결정: 공개 경로로 제어를 열지.** 정해질 때까지는 "SSH 터널로만 접근"이다. `lab-server`에는 브라우저 → nginx → dashboard `/dash-api/fds/**` → `TRAFFIC_BOT_URL`의 봇 19322로 가는 중계가 구현되어 있지만, 이 경로를 쓰기로 승인한 것은 아니다.
-- 이 중계를 그대로 켜면 로그인한 사용자 누구나 공개 주소에서 시뮬레이션을 돌려 공유 인프라에 부하를 줄 수 있다. N100 한 대에서 Kafka와 DB를 함께 쓴다.
-- 선택지: SSH 터널 유지 / 중계 + 관리자 계정만 허용 + 서버에서 rate 상한 강제 / 로그인만으로 허용.
-- 중계를 쓰면 봇은 dashboard가 닿는 Docker 네트워크에 있어야 한다. 어느 네트워크를 쓸지는 봇 배포(`deploy/docker-compose.yml`)를 만들 때 정한다.
-- 인증은 `lab-server` 쪽이 맡고 봇 자체에는 인증이 없다. 그래서 봇 포트를 호스트에 열면 안 된다.
-- curl로 직접 부를 때는 SSH 터널을 쓴다.
+**미결정: 공개 경로로 제어를 열지.** 정해질 때까지는 "SSH 터널로만 접근"이다. 봇도 콘솔(§5.4)도 호스트에 포트를 열지 않는다.
+- 콘솔을 공개 주소에 그대로 열면 누구나 시뮬레이션을 돌려 공유 인프라에 부하를 줄 수 있다. N100 한 대에서 Kafka와 DB를 함께 쓴다.
+- 선택지: SSH 터널 유지 / 콘솔 앞에 인증 + 서버에서 rate 상한 강제.
+- 봇 자체에는 인증이 없다. 그래서 봇 포트를 호스트에 열면 안 되고, 콘솔을 열려면 인증을 먼저 정한다.
+- 콘솔 nginx는 봇과 같은 Docker 네트워크(`fds-net`)에서 `fds-traffic-bot:19322`로 넘긴다.
+- curl로 직접 부를 때도 SSH 터널을 쓴다.
 
 ### 5.3 실행 명세 (`sim.run.started.v1`)
 - 실행을 시작하면 봇이 명세를 **`sim.run.started.v1`**(key = `runId`, 파티션 1)에 발행한다. 품질 리포트는 정답·알림과 함께 이 토픽을 읽는다 (§7.2).
@@ -186,15 +187,29 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 - 첫 발행 전까지는 v1을 직접 고칠 수 있다. 첫 발행 뒤에는 ADR-0007대로 필드 추가만 한다. 거래열을 바꾸는 값은 모두 명세에 있어야 한다 (§3.2 "최종 값 전체").
 - 기각: 봇 API에서만 조회(재시작하면 사라진다), 정답 레코드마다 명세 싣기(중복이 너무 크다).
 
-### 5.4 봇 제어 화면 (`lab-server` FDS 탭)
-봇을 화면에서 돌리는 화면은 **이 저장소가 아니라 `lab-server`에서 개발한다** (FDS 탭 `frontend/.../page/FdsPage.kt`, 중계 `backend/dashboard/.../fds/FdsWebAdapter.kt`). Discord 클라이언트(§5.5)를 먼저 만들고 화면은 그다음에 붙인다. **§5.1 제어 API의 클라이언트일 뿐**이라 화면이 할 수 있는 일은 전부 curl로도 할 수 있다.
+### 5.4 콘솔 (`frontend/`)
+봇을 화면에서 돌리는 화면은 **이 저장소의 콘솔(`frontend/`)이다** ([ADR-0020](../adr/0020-in-repo-console-frontend.md)). Kotlin/JS + Compose HTML이고 별도 Gradle 빌드다. **§5.1 제어 API의 클라이언트일 뿐**이라 화면에서 하는 일은 전부 curl로도 할 수 있어야 한다. 탐지 · 알림 · 품질 화면도 같은 콘솔의 메뉴로 넣는다.
 
 ```
-[브라우저] lab-server FDS 탭 ──▶ nginx ──▶ dashboard /dash-api/fds/** ──▶ TRAFFIC_BOT_URL ──▶ traffic-bot 19322
+[브라우저] 콘솔 ──▶ 같은 출처 /api/sim/** ──▶ (개발: webpack proxy · 배포: nginx) ──▶ traffic-bot 19322
 [curl]    ──▶ SSH 터널 ──▶ traffic-bot 19322
 ```
 
-중계 경로를 공개로 켤지는 §5.2 미결이다.
+| 항목 | 값 |
+|---|---|
+| 개발 서버 | `frontend/gradlew jsBrowserDevelopmentRun` (19330). `/api/sim`은 env `TRAFFIC_BOT_URL`(없으면 `http://localhost:19322`)로 넘긴다 |
+| 배포 | `frontend/Dockerfile`(nginx). `/api/sim/`을 `fds-traffic-bot:19322`로 넘긴다. 호스트에 포트를 열지 않는다 (§5.2) |
+| 구조 | `nav/Menu`(메뉴 그룹 · 경로 · 상태) → `ui/Layout`(사이드바 · 헤더 · 푸터) → `page/*`. API 호출은 `api/`, 응답 모델은 `model/` |
+| 메뉴 | 메뉴 하나가 경로 하나다. API가 아직 없는 화면은 `PLANNED`로 두고 마일스톤 · 근거 문서를 보여 주는 자리 화면이 뜬다. API가 생기면 같은 경로에서 연다 |
+| 디자인 시스템 | `styles.css`의 CSS 변수(색 · 글자 · 간격 · 라이트/다크)와 `ui/Parts`의 컴포넌트. 목록은 `/system/design` 화면이다. 화면은 이것만으로 만든다 |
+
+| 화면 | 경로 | 부르는 API |
+|---|---|---|
+| 연결 확인 (탭: Echo · Carry) | `/sim/connection` | `POST /api/sim/echo` · `POST /api/sim/carry` |
+| 실행 현황 (3초마다 다시 읽는다) | `/sim/runs` | `GET /api/sim/runs/current` (404면 "실행 없음") |
+| 시나리오 실행 · 연결 확인 결제 | `/sim/scenarios` · `/sim/payments` | §5.6 · `POST /api/sim/payments` (자리 화면) |
+
+아래는 실행 제어가 열렸을 때 화면 요소와 API의 대응이다.
 
 | 화면 요소 | 부르는 API |
 |---|---|
@@ -207,7 +222,7 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 
 - 화면은 상태를 갖지 않는다. 실행 상태의 정본은 봇이고, 화면은 화면을 다시 띄우면 봇에서 다시 읽는다.
 - `CATCH_UP` 중 rate 변경·주입은 봇이 409로 거절한다 (§5.1 재현성 규칙). 화면은 버튼을 꺼 둘 뿐이고 규칙을 따로 판단하지 않는다.
-- 봇에 CORS를 열지 않는다. 화면은 `lab-server` dashboard 중계를 거쳐 서버 쪽에서 부른다.
+- 봇에 CORS를 열지 않는다. 화면은 같은 출처의 `/api/sim/**`만 부르고 개발 서버 proxy · nginx가 봇으로 넘긴다.
 - 화면은 Kafka나 fake-pg에 직접 붙지 않는다.
 
 ### 5.5 채팅 제어 클라이언트 (Discord · Slack)
@@ -650,6 +665,7 @@ spring-kafka `MockProducerFactory` · `MockProducer`로 `KafkaTemplate`을 만�
 - **난수는 `RunRandom` 한 곳에서만 만든다.** seed와 사용자 번호로 사용자별 `Random`을 파생하고, sampler · planner는 `Random`을 인자로만 받는다. 작업자가 여러 개라 전역 난수 하나를 나눠 쓰면 소비 순서가 실행마다 달라져 §2.3 재현성이 깨진다. 503 재시도는 난수를 소비하지 않는다.
 - application은 **실행 제어**(시작 · 조회 · 대기열 · 취소 · 상태 전이 · 409, §5.1 · §5.6)와 **거래 생성 · 전송**(사용자별 다음 거래, 처리량 상한, 작업자, 재시도, 정답 발행)을 다른 핸들러로 나눈다. 테스트 대상이 다르다: 앞은 상태 전이와 409, 뒤는 사용자별 순서와 재현성.
 - outbound 포트: fake-pg client(`@HttpExchange`, 200 · 400 · 422 · 503을 결과 타입으로 바꾼다, ADR-0013), message(정답 · 실행 명세 발행).
+- 에러코드는 `TrafficBotErrorCode`(`shared/domain/exception`)다. `FAKE_PG_UNAVAILABLE`(503, `FakePgUnavailableException`)은 연결 확인(`/carry`)에서 fake-pg에 닿지 못했을 때 낸다. `EchoQueryClientAdapter`가 `WebClientException`(연결 실패 · timeout · 2xx 아님)을 이 예외로 바꾼다. 결제 승인은 예외가 아니라 결과 타입이다(아래).
 
 **fake-pg 승인 클라이언트**
 

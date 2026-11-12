@@ -20,8 +20,8 @@
 - [ ] 9-1. 연결 확인 결제를 지운다: `RequestSmokePaymentUseCase` · `/pay` · `POST /api/sim/payments` · `sim.smoke-payment.*` · 용어집 `SmokePayment`. 승인 포트와 클라이언트는 남긴다 (SIM001 §5.5) (사용자, Claude 문서)
 - [ ] 10. 콘솔 인증 결정: 호스트 nginx Basic / `lab-server` 로그인 재사용 / 콘솔 자체 로그인. **12보다 먼저다** (실행 제어가 공개 주소에 열리기 전, SIM001 §5.2) (사용자 결정)
 - [x] 11. 콘솔 배포: `deploy/docker-compose.yml`의 `console`(nginx, `fds-net`, `127.0.0.1:19330`, `mem_limit` 64m), Jenkins `SERVICE=console`, 호스트 nginx `fds.gijun.net`(`deploy/nginx/fds.gijun.net.conf`) (Claude)
-- [ ] 11-1. DNS에 `fds.gijun.net` A 레코드 추가. 서버 안에서는 열리지만 공용 DNS에는 아직 레코드가 없다 (사용자)
-- [ ] 11-2. Jenkins `fds-service` 잡을 한 번 돌려 봇을 새 코드로 올린다(`POST /api/sim/carry`). 그 전까지 콘솔의 Carry는 실패한다. M0-01 3단계(Jenkins Secret의 `FAKEPG_DB` · `DB_USERNAME` · `DB_PASSWORD`)가 먼저다 (사용자)
+- [x] 11-1. DNS에 `fds.gijun.net` A 레코드 추가. 서버 안에서는 열리지만 공용 DNS에는 아직 레코드가 없다 (사용자)
+- [x] 11-2. Jenkins `fds-service` 잡을 한 번 돌려 봇을 새 코드로 올린다(`POST /api/sim/carry`). 그 전까지 콘솔의 Carry는 실패한다. M0-01 3단계(Jenkins Secret의 `FAKEPG_DB` · `DB_USERNAME` · `DB_PASSWORD`)가 먼저다 (사용자)
 - [ ] 12. 콘솔 화면: `/sim/scenarios`(실행 요청 · 대기열 · 취소) · `/sim/runs`(진행 카운터)를 7의 API에 붙이고 종단 확인 (SIM001 §5.4) (사용자, 요청하면 Claude)
 - [ ] 13. Slack adapter (`inbound/slack`). 연결 방식 · 라이브러리 · env 이름을 먼저 정한다 (SIM001 §5.6 미결)
 

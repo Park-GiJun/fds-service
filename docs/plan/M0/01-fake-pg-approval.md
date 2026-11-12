@@ -8,7 +8,7 @@
 
 - [x] 1. 의존성 · 설정: spring-kafka · `r2dbc-postgresql` · shared testFixtures, producer · `fds.db.*`, 배포 compose DB env · `infra-net` (Claude)
 - [x] 2. `libs/kernel` 422 카테고리 `UnprocessableException` + `GlobalExceptionHandler.statusOf` (사용자)
-- [ ] 3. Jenkins Secret file `fds-service-env`에 `FAKEPG_DB` · `DB_USERNAME` · `DB_PASSWORD` 추가. **다음 배포 전에 필수다** (없으면 compose 전체가 실패한다) (사용자)
+- [x] 3. Jenkins Secret file `fds-service-env`에 `FAKEPG_DB` · `DB_USERNAME` · `DB_PASSWORD` 추가. **다음 배포 전에 필수다** (없으면 compose 전체가 실패한다) (사용자)
 - [x] 4. domain `payment`: 원장 기록 · `PaymentLedgerEntryType` · `PaymentLedgerState` · `PaymentLedgerDecision`, 같은 키 · 다른 본문 판정, 미래 시각 판정, `approvedAt` 마이크로초 절단, `txnId` ULID(`Clock` · `Random` 주입), `amount > 0`. 테스트 골격은 있다(`fake-pg/src/test` `PaymentFixtures`). 테스트가 통과하게 구현한다 (사용자)
 - [x] 5. `FakePgErrorCode` + 예외 3개(400 · 422 · 503, SIM001 §8.1) (사용자)
 - [x] 6. 원장 이름 바꾸기를 코드에 맞춘다(naming §1 결제 원장 · §2.2 서비스 예외): `LedgerEntryModel` · `EntryType` · `LedgerState` · `LedgerDecision` 을 지우고 포트 · Table · 테스트 · fixture 참조를 바꾼다. `ApprovalTime`은 그대로 둔다(`ApprovedAtPolicy` 기각: 용어집에서 `Policy`는 금지 별칭이다). `PaymentExceptions.kt`는 `FakePgExceptions.kt` 하나로 합친다. 그다음 persistence: `PaymentLedgerTable`(`toModel` · `assign`) + 조회 · 추가 어댑터. 추가는 `insertIgnore`이고 `insertedCount == 0`이면 `LedgerAppendResult.Conflict`다 (포트 모양 SIM001 §8.1). `PaymentLedgerTableTest`(`TestDatabase.migrated("fake-pg")`): 왕복, 세 UNIQUE(`key_entry` · `key_decision` · `txn_entry`)가 모두 `Conflict`가 되는지, `Conflict` 뒤 `write { }`가 커밋되고 다음 트랜잭션이 동작하는지, CHECK 위반(`amount = 0`)은 예외인지 (사용자)

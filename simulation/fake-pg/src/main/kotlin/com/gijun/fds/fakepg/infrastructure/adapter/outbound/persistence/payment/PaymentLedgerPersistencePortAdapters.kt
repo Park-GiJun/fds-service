@@ -13,7 +13,7 @@ import org.jetbrains.exposed.v1.r2dbc.selectAll
 import org.springframework.stereotype.Component
 
 @Component
-class PaymentLedgerQueryPersistencePortAdapter : PaymentLedgerQueryPersistencePort {
+class PaymentLedgerQueryPersistenceAdapter : PaymentLedgerQueryPersistencePort {
     override suspend fun findByIdempotencyKey(key: UUID): List<PaymentLedgerEntryModel> =
         PaymentLedgerTable
             .selectAll()
@@ -23,7 +23,7 @@ class PaymentLedgerQueryPersistencePortAdapter : PaymentLedgerQueryPersistencePo
 }
 
 @Component
-class PaymentLedgerCommandPersistencePortAdapter : PaymentLedgerCommandPersistencePort {
+class PaymentLedgerCommandPersistenceAdapter : PaymentLedgerCommandPersistencePort {
     override suspend fun append(model: PaymentLedgerEntryModel): LedgerAppendResult {
         val inserted = PaymentLedgerTable.insertIgnore { PaymentLedgerTable.assign(it, model) }.insertedCount
         return if (inserted == 0) LedgerAppendResult.Conflict else LedgerAppendResult.Appended

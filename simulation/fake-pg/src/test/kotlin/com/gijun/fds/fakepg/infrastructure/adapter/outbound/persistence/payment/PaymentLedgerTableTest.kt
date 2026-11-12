@@ -20,8 +20,8 @@ class PaymentLedgerTableTest :
         val db = TestDatabase.migrated("fake-pg")
         afterSpec { db.close() }
 
-        val query = PaymentLedgerQueryPersistencePortAdapter()
-        val command = PaymentLedgerCommandPersistencePortAdapter()
+        val query = PaymentLedgerQueryPersistenceAdapter()
+        val command = PaymentLedgerCommandPersistenceAdapter()
 
         suspend fun append(model: PaymentLedgerEntryModel) = db.transactions.write { command.append(model) }
 

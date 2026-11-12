@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="FDS 콘솔">
+  <rect width="32" height="32" rx="8" fill="#3b5bdb"/>
+  <path d="M5 21h5.5l2-3 2.2 3 3.3-13 3 13H27" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="18" cy="8" r="2.2" fill="#ffd166"/>
+</svg>

@@ -514,7 +514,22 @@ traffic-bot 쪽 클라이언트는 ADR-0013 "구현 스택"대로 `@HttpExchange
 - **페이로드 조립은 핸들러가 한다.** "어느 필드를 원장에서, 어느 필드를 요청에서 채우는가"가 §6.1 규칙이라 핸들러 테스트(발행 대역)로 확인해야 한다. 어댑터는 전송만 한다. 기각: 포트가 `PaymentLedgerEntryModel` · `PaymentRequestModel`을 받고 어댑터가 매핑하는 안(그 규칙이 어댑터로 내려가 핸들러 테스트에서 보이지 않는다).
 - **발행 실패는 예외다.** 어댑터는 Kafka 전송 실패(`KafkaException`, ack 타임아웃, `max.block.ms` 메타데이터 대기 실패)만 잡아 `PgUnavailableException`으로 바꾼다. 직렬화 실패는 버그라 잡지 않는다(500). `CancellationException`은 다시 던진다. 핸들러는 잡지 않는다. 예외가 올라가면 `PUBLISHED`를 추가하지 않으므로 `AUTHORIZED`만 남고, 재시도가 §6.1 3단계에서 그 기록을 재사용한다. 기각: `Published` / `Failed` sealed 결과(`Conflict`와 달리 핸들러가 이어 갈 갈래가 없고 503으로 끝난다, naming §2.3 `publish<Event>` → `Unit`).
 - **`eventId`는 발행 시도마다 새로 만든다.** 같은 `txnId`가 두 번 나갈 수 있다(브로커에는 들어갔는데 ack 타임아웃, `PUBLISHED` 추가 전 종료). 소비자는 `txnId`로 중복을 판별한다(F001 `processed`, 결정적 `alertId`). 기각: 원장에 `event_id` 컬럼 추가(V2 마이그레이션이 필요하고 얻는 것이 없다), `txnId`로 만든 UUIDv5(naming §10 UUIDv7 규칙과 어긋난다).
-- `eventId` 생성기는 `libs/shared`의 UUIDv7 생성기(`Clock` · `Random` 주입, 라이브러리 없음)이고 어댑터가 쓴다. 시각은 발행 시점의 벽시계다(`approvedAt` 아님).
+- `eventId` 생성기는 `libs/shared`의 `UuidV7Generator`이고 어댑터가 쓴다. 시각은 발행 시점의 벽시계다(`approvedAt` 아님).
+
+**UUIDv7 생성기** (`com.gijun.fds.shared.infrastructure.id.UuidV7Generator`)
+
+| 항목 | 결정 |
+|---|---|
+| 모양 | `class UuidV7Generator(clock: Clock, random: Random)`, `fun next(): java.util.UUID`. envelope에 넣을 때 어댑터가 `toString()` 한다 |
+| 비트 (RFC 9562 §5.7) | 48비트 `clock.millis()` · version `0111` · 12비트 난수 · variant `10` · 62비트 난수. 난수 74비트는 `random.nextBytes(10)`에서 자른다 |
+| 같은 ms 안 순서 | 보장하지 않는다. 난수만 다르다 (`TxnIdGenerator`와 같은 수준). 처리 순서는 파티션 offset이 정한다 |
+| 빈 | 앱이 `ClockConfig` 옆에서 `UuidV7Generator(clock, Random.Default)`로 등록한다 |
+| 테스트 (`UuidV7GeneratorTest`) | `version() == 7` · `variant() == 2`, 앞 48비트가 고정 시계 ms, 1ms 늦은 값이 문자열로 뒤에 온다, 같은 시계 · seed면 같은 값, 같은 ms 안 연속 두 값이 다르다 |
+
+- 위치가 `shared/infrastructure`인 이유: 쓰는 곳이 어댑터뿐이다. application · domain은 import하지 않는다.
+- 기각: `rand_a` 12비트를 카운터로 쓰는 단조 증가(RFC 9562 method 1). 마지막 ms와 카운터를 상태로 들고 동시 요청 사이에서 잠가야 하는데, 얻는 것은 같은 ms 안 정렬뿐이다.
+- 기각: `libs/shared` 자동 설정(`@ConditionalOnMissingBean`). Spring 기능이 아닌 평범한 클래스이고, 자동 설정이 앱의 `Clock` 빈에 의존하게 된다.
+- 기각: 표준 라이브러리 · 외부 라이브러리 생성 함수. 시계를 주입받지 못해 고정 시각 테스트와 스냅샷 비교를 할 수 없다.
 - 기동 시 `RequiredTopics(mapOf(FdsTopics.TRANSACTION_AUTHORIZED_V1 to 12))`로 파티션 수를 검증한다 (`infra/kafka/create-topics.sh`).
 - 어댑터 테스트는 고정 `Clock` · `Random`으로 만든 발행 JSON을 contracts 스냅샷 `payment.transaction.authorized.v1.json`과 비교한다.
 

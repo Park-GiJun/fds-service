@@ -67,6 +67,7 @@ trim_trailing_whitespace = false
 - 저장 전 식별자가 없는 모델은 `id: Long?`(lab 방식)으로 둔다. 자연 키가 있으면(`TxnId`) 그것을 식별자로 쓴다.
 - 불변식은 **값 객체의 `init { require(...) }`** 에서 지킨다. 생성 경로가 여러 개면 `companion object { fun of(raw): X }`를 둔다.
 - 도메인 서비스는 상태 없는 클래스(또는 `object`)다. **I/O · 시계 · 난수를 직접 부르지 않는다.** 필요하면 인자(`Clock`, `now: Instant`, `Random`)로 받는다.
+  - **여러 요청이 같이 쓰는 빈에 넣는 `Random`은 `Random.Default`다.** seed를 넣은 `Random(seed)`(XorWow)는 스레드 안전하지 않으므로 테스트에서만 쓴다 (`TxnIdGenerator` · `UuidV7Generator`). 실행마다 재현해야 하는 난수(traffic-bot `RunRandom`, SIM001 §8.2)는 공유하지 않고 사용자별로 파생한다.
 - 탐지 룰은 순수 함수다: `fun evaluate(txn, snapshot, ruleSet): EvaluationModel` (판정 `Decision`·심각도·적중 룰·baseline snapshot을 담는다) (CLAUDE.md 불변식 6).
 - 결과가 여러 갈래면 `sealed interface`로 표현하고, `when`은 `else` 없이 전부 나열한다.
 

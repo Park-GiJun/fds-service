@@ -42,6 +42,7 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 | 실행 요청 | **RunRequest** · `requestId` | 제어 클라이언트가 보낸 시나리오 실행 요청 1건. 대기열에 들어가고, 꺼내지면 실행(Run)이 된다 (SIM001 §5.6) | Job, Task |
 | 실행 대기열 | **RunQueue** | 실행 요청 FIFO. 메모리에만 둔다 (SIM001 §5.6) | JobQueue, Backlog |
 | 제어 클라이언트 | **ControlClient** `CONSOLE` / `DISCORD` / `SLACK` | 봇에 명령을 보내는 경로 (SIM001 §5.5) | Channel(결제 채널과 혼동), Source |
+| 연결 확인 결제 | **SmokePayment** | 봇 → fake-pg 승인 1건을 손으로 보내 연결을 확인하는 임시 기능. 고정 사용자 `u_smoke_000001`, 정답 없음. 시나리오 실행이 생기면 지운다 (SIM001 §5.5) | TestPayment, DummyPayment |
 | 페르소나 | **Persona** | 봇 가상 사용자의 소비 유형 | Profile(지출 프로필과 혼동) |
 | 자격 | **Eligibility** · `EligibilityRule` | 개인 baseline을 쓸 수 있는 조건 (`n ≥ 10` ∧ `spanDays ≥ 7`, F001 §5.2). 봇은 같은 값으로 자기 이력을 판단한다 | Qualification, Ready |
 | 채널 | **Channel** `ONLINE` / `OFFLINE` | 결제가 일어난 경로 | Medium, Source |

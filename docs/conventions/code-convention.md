@@ -119,6 +119,7 @@ trim_trailing_whitespace = false
 
 - 서비스 예외는 `libs/kernel`의 sealed `DomainException` 카테고리 중 하나를 상속한다. 도메인 예외(`domain/<agg>/exception/`)도 같다 — 그래서 카테고리는 domain 이 의존할 수 있는 순수 모듈(kernel)에 둔다. 예외가 생성자에서 `errorCode`와 메시지를 확정한다.
 - 요청 입력 검증 실패는 `ValidationException`을 상속한 앱 예외(400)로 domain이 직접 던진다. `require` = 불변식 · 설정 같은 잘못된 인자(버그, 500), `check` = 있어서는 안 되는 상태(버그). 도메인 규칙 위반은 도메인 예외로 던진다.
+- 본문 · 헤더 · 파라미터 형식 오류(`ServerWebInputException`)는 `libs/shared` `GlobalExceptionHandler`가 400 `INVALID_REQUEST`(고정 문구)로 바꾼다. 서비스가 자기 에러코드로 내야 하면 그 WebAdapter 안의 `@ExceptionHandler`로 덮는다 (fake-pg `PaymentWebAdapter`, SIM001 §8.1).
 - domain과 application에서 `Exception`/`Throwable`을 통째로 잡지 않는다. 잡는 곳은 어댑터 경계(인프라 오류 분류)와 전역 핸들러뿐이다.
 - Kafka 처리에서 예외를 두 종류로 나눈다:
   - **재시도 불가**(계약 위반, 역직렬화 실패, 금액 ≤ 0) → `NonRetryable` 표식 예외 → 바로 DLT

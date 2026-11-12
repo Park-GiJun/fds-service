@@ -29,5 +29,5 @@ lab-server는 domain을 서비스 모듈 안의 패키지로 둔다.
 
 ## 결과
 - 빌드 파일이 앱마다 하나다. `Dockerfile`의 `MODULE`은 `simulation:fake-pg`처럼 앱 경로다.
-- domain 순수성 위반은 컴파일이 아니라 테스트(Konsist)에서 잡힌다. Konsist(M0-03 1단계)가 들어오기 전에는 리뷰에만 기댄다.
+- domain 순수성 위반은 컴파일이 아니라 테스트(Konsist)에서 잡힌다. Konsist(M0-02 1단계)가 들어오기 전에는 리뷰에만 기댄다.
 - 서비스마다 다른 `group`(naming §3)은 유지한다. 같은 이름 프로젝트 충돌은 없어졌지만 좌표 규칙을 바꿀 이유는 없다.

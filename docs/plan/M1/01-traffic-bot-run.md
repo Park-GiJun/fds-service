@@ -1,10 +1,10 @@
-# M0-02. traffic-bot 시나리오 실행
+# M1-01. traffic-bot 시나리오 실행
 
-> 근거: [SIM001 §2~§5 · §8.2](../../design/SIM001-traffic-simulation.md). 선행: [01](01-fake-pg-approval.md).
+> 근거: [SIM001 §2~§5 · §8.2](../../design/SIM001-traffic-simulation.md). 선행: [M0-01](../M0/01-fake-pg-approval.md)(fake-pg 승인 API · 봇 승인 클라이언트 · 종단 확인 2단계).
 > 끝나면: 종단 확인 3단계(Discord `/sim run <시나리오>` → 봇이 거래열을 fake-pg에 보내고 따라잡기 후 끝난다. 실행 중 두 번째 요청은 대기열에 쌓인다)가 닫힌다.
-> 순서: fake-pg 마무리 → 봇 제어 API → Discord 제어 → 봇 제어 화면.
+> 순서: 미결 결정(2 · 3) → domain(1) → 핸들러(4 · 5) → 발행(6) → 제어 API(7) → Discord(8) → 종단 확인(9) → 공개 경로 · 배포 · 화면 · Slack(10~13).
 
-이미 있는 것: Discord `/echo` · `/carry`, `POST /api/sim/echo`, domain 모델 일부.
+이미 있는 것: Discord `/echo` · `/carry` · `/pay`, `POST /api/sim/echo` · `POST /api/sim/payments`, fake-pg 승인 클라이언트(`PaymentCommandClientPort`), domain 모델 일부(`Persona` · `PersonaSpecModel` · `RunSpecModel` · `RunStatus` · `EligibilityRule`).
 
 ## 단계
 
@@ -17,6 +17,7 @@
 - [ ] 7. 제어 API web: `GET /api/sim/runs/current` 등 3에서 정한 경로 (§5.1) (사용자)
 - [ ] 8. Discord `run` · `status` · `cancel` 명령 (§5.5 · §5.6). adapter는 커맨드로 바꿔 UseCase만 부른다 (사용자)
 - [ ] 9. 종단 확인 3단계 (사용자 실행, Claude 기록)
+- [ ] 9-1. 연결 확인 결제를 지운다: `RequestSmokePaymentUseCase` · `/pay` · `POST /api/sim/payments` · `sim.smoke-payment.*` · 용어집 `SmokePayment`. 승인 포트와 클라이언트는 남긴다 (SIM001 §5.5) (사용자, Claude 문서)
 - [ ] 10. 봇 제어 공개 경로 결정: SSH 터널 유지 / 중계 + 관리자 전용 + rate 상한 / 로그인만 (SIM001 §5.2) (사용자 결정)
 - [ ] 11. 봇 배포: dashboard가 닿는 Docker 네트워크, `lab-server` Secret에 `TRAFFIC_BOT_URL` (10에 따라) (사용자)
 - [ ] 12. 봇 제어 화면 종단 확인 (SIM001 §5.4, `lab-server` 작업)

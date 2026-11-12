@@ -150,6 +150,7 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 | `POST /api/sim/runs/{runId}/injections` | 실시간 구간 즉석 주입 (데모용). 정답도 발행한다 |
 | `POST /api/sim/runs/{runId}/stop` | 정지 |
 | `GET /api/sim/runs/current` | 지금 메모리에 있는 실행(도는 중이거나 마지막에 끝난 것) 하나. 없으면 404. 봇 제어 화면이 화면을 다시 띄울 때 `runId` 없이 다시 읽는 용도다 (§5.4) |
+| `POST /api/sim/payments` | **연결 확인 결제**(§5.5 `/pay`). 본문 `{"amount": 10000, "idempotencyKey": "<UUID, 선택>"}`. 고정 사용자로 fake-pg 승인 1건을 보내고 `{"data":{"idempotencyKey","txnId","approvedAt"}}`를 돌려준다. Discord `/pay`와 같은 UseCase를 부른다. 시나리오 실행(§5.6)이 생기면 지운다 |
 | `POST /api/sim/echo` | 연결 확인용. 본문 `{"message": "..."}`을 `ApiResponse` 봉투(`{"data":{"message":…}}`)로 그대로 돌려준다. Discord `/echo`와 같은 UseCase를 부른다 |
 
 - **필드 이름.** `lab-server` FDS 탭이 아래 이름을 쓴다. 봇 제어 API는 이 표에서 시작하고, 다르게 정하면 저쪽 `FdsPage.kt`를 함께 고친다.
@@ -214,7 +215,7 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 Discord도 봇 제어 화면과 같은 위치다: **§5.1 제어 API의 클라이언트일 뿐**이라 Discord로 할 수 있는 일은 전부 curl로도 할 수 있다.
 
 - **입력 경로는 봇 제어 화면 · Discord · Slack 셋이다** (`ControlClient`). Slack도 이 절의 규칙을 그대로 따르고, 어댑터는 `infrastructure/adapter/inbound/slack`이다. 세 경로는 같은 UseCase를 부르고, 경로끼리 동시에 들어온 명령의 순서는 봇 application이 정한다 (§5.6 대기열).
-- 채팅 명령은 §5.6의 `run` · `status` · `cancel`이다. 제어 API에 없는 동작을 만들지 않는다. 예외는 아래 연결 확인용 명령 둘이다.
+- 채팅 명령은 §5.6의 `run` · `status` · `cancel`이다. 제어 API에 없는 동작을 만들지 않는다. 예외는 아래 연결 확인용 명령 셋이다.
   - `/echo <message>`: 연결 확인용. 입력을 그대로 돌려주고 멘션은 울리지 않는다. 명령은 env `DISCORD_GUILD_ID` 서버에만 길드 명령으로 등록한다.
   - `/carry <message>`: **traffic-bot → fake-pg 연결 확인용**. 봇이 메시지를 fake-pg `POST /v1/echo`(§6.3)로 보내고, 두 앱이 각자 받은 시각을 붙여 돌려준다. Discord가 fake-pg에 직접 붙는 것이 아니라 봇 application이 outbound client 포트로 부른다.
     - 응답 형식(멘션은 울리지 않는다). 시각은 UTC ISO-8601(`Instant.toString()`):
@@ -226,8 +227,14 @@ Discord도 봇 제어 화면과 같은 위치다: **§5.1 제어 API의 클라�
     - `trafficBotReceivedAt`은 봇 handler가 명령을 받은 시각, `fakePgReceivedAt`은 fake-pg handler가 요청을 받은 시각이다. 둘 다 주입한 `Clock`으로 잰다. 줄 형식은 Discord 어댑터가 결과 DTO에서 만든다.
     - `traceId`는 각 앱이 **자기 현재 span의 traceId**를 읽어 싣는다 (Micrometer Tracing, ADR-0018). 두 값이 같으면 `traceparent` 전파가 동작한 것이고, 다르면 끊긴 것이다. 봇의 trace는 Discord 어댑터가 연 observation에서 시작한다. 현재 traceId를 읽는 일은 adapter만 한다: fake-pg는 WebAdapter가 응답 DTO에 넣고(커맨드 · 결과에는 없다), 봇은 Discord 어댑터가 응답을 만들 때 자기 traceId를 읽는다. fake-pg의 traceId는 응답 본문의 값이라 봇 application에는 client 포트 결과의 문자열로만 지나간다. application · domain은 tracing API를 모른다. trace가 없으면 `-`로 표시한다.
     - fake-pg가 꺼져 있거나 timeout(`sim.fake-pg.*`)이 나면 실패 메시지로 답한다. "생각 중…"에서 멈추게 두지 않는다.
-    - 명령 등록: `updateCommands()`는 서버의 명령 목록을 통째로 바꾸므로 `/echo` · `/carry`의 `CommandData`를 한 번에 넘긴다.
+    - 명령 등록: `updateCommands()`는 서버의 명령 목록을 통째로 바꾸므로 `/echo` · `/carry` · `/pay`의 `CommandData`를 한 번에 넘긴다.
     - 구조: Discord 어댑터는 `SlashCommandAdapter`를 구현하고 `DiscordConfig`가 전부 모아 등록한다. `CarryDiscordAdapter`가 observation `sim.discord.command`(`command=carry`)를 열고, `TraceIds.coroutineContextOf(observation)`(MDC용 `PropagationContextElement` + WebClient용 `ReactorContext`) 안에서 로그를 찍으며 `CarryMessageUseCase` → `EchoQueryClientPort` → `@HttpExchange` `FakePgHttpClient`(Boot `WebClient.Builder`, connect 1000ms · response 3000ms)로 부른다. 그래서 WebClient span이 그 자식이 되고 `traceparent`가 붙는다. 메시지 옵션 상한은 1800자다(응답 두 줄을 붙여도 Discord 2000자 안에 든다).
+  - `/pay <amount> [key]`: **연결 확인 결제**(`SmokePayment`, naming §1). 봇이 fake-pg `POST /v1/payments`(§6.1)로 승인 1건을 보내고 결과를 돌려준다. 제어 API `POST /api/sim/payments`(§5.1)와 같은 UseCase다.
+    - `amount`는 정수 옵션(1 이상, Discord가 타입을 검증한다). `key`는 선택 문자열이고, 주면 그 `Idempotency-Key`로 보낸다(같은 키 재요청이 같은 `txnId`를 돌려주는지 볼 때 쓴다). 없으면 봇이 UUID를 만든다.
+    - 사용자는 고정 `u_smoke_000001`이다(시뮬레이션 사용자 `u_<6자리>` · `u_<runKey>_<6자리>`와 겹치지 않는다). `merchantId` · `mcc` · `channel` · `country` · `cardMasked`는 봇 설정 `sim.smoke-payment.*`의 고정값이고 `simulatedApprovedAt`은 보내지 않는다.
+    - **정답 · 실행 명세를 발행하지 않는다.** 시나리오가 아니다. 재시도도 하지 않는다(실패를 그대로 보여 주는 것이 목적이다).
+    - 응답 형식: 승인이면 `idempotencyKey` · `txnId` · `approvedAt` 세 줄, 거절(400 · 422)이면 코드와 메시지, 사용 불가(503 · timeout)면 실패 메시지. 구조는 `/carry`와 같다(`PayDiscordAdapter`가 observation `sim.discord.command`(`command=pay`)를 연다).
+    - 시나리오 실행(§5.6 `run`)이 생기면 `/pay`와 `POST /api/sim/payments`를 지운다.
 - 어댑터는 명령을 커맨드로 바꿔 UseCase를 부르는 일만 한다. `CATCH_UP` 중 rate 변경 · 주입 거절(409에 해당) 같은 규칙은 봇 application이 정하고, Discord는 결과를 메시지로 돌려줄 뿐이다.
 - Discord 연결은 봇이 Discord로 여는 바깥 방향 연결이라, 호스트 포트 노출 금지(§5.2)와 충돌하지 않는다.
 - 봇 토큰은 env(`DISCORD_BOT_TOKEN`)로만 받는다. 기본값을 두지 않고, 토큰을 로그에 남기지 않는다. 명령을 받을 서버는 env로 제한한다(채널 제한은 미결). Slack 토큰도 같은 규칙이다 (env 이름은 연결 방식과 함께 정한다, §5.6 미결).
@@ -326,7 +333,8 @@ Discord도 봇 제어 화면과 같은 위치다: **§5.1 제어 API의 클라�
 - **응답에 `status` 필드를 두지 않는다.** 항상 승인이고(§6.2) 402도 없어서 정보가 없다. 봉투는 §6.3 echo와 같은 `libs/shared` `ApiResponse`이고, 오류 본문은 `GlobalExceptionHandler` 형식을 따른다.
 - **400은 `INVALID_PAYMENT_REQUEST` 하나다.** 미래 `simulatedApprovedAt`에 별도 코드를 두지 않고 메시지로 구분한다. 봇은 400이면 어느 경우든 실행을 `FAILED`로 끝내므로(§5.1) 코드를 나눠도 봇의 동작이 같다.
 - **422는 `libs/kernel`의 `UnprocessableException`으로 낸다.** 기각: 409 `ConflictException`으로 바꾸는 안. IETF Idempotency-Key 초안도 같은 키 · 다른 본문을 422로 두고, 409는 같은 키 요청이 처리 중일 때에 쓴다. fake-pg는 실제 PG 흉내라 의미가 맞는 코드를 남긴다.
-- 검사 순서: 형식 검증 → 원장 조회 · 422 판정 → (새 판정일 때만) 미래 시각 검사.
+- 검사 순서: 형식 검증(본문 형식 → `Idempotency-Key` → 값 규칙) → 원장 조회 · 422 판정 → (새 판정일 때만) 미래 시각 검사. 형식 검증 안의 순서는 어느 것이 먼저 걸려도 400 `INVALID_PAYMENT_REQUEST`라 결과가 같다.
+- **본문 형식 오류(필드 누락 · 타입 불일치 · 없는 `channel` · 깨진 JSON)도 400 `INVALID_PAYMENT_REQUEST`다.** WebFlux는 이 경우 메서드에 들어오기 전에 `ServerWebInputException`을 던지므로 WebAdapter가 그 예외를 받아 바꾼다(§8.1).
 
 | 필드 | 규칙 | 근거 |
 |---|---|---|
@@ -595,6 +603,39 @@ spring-kafka `MockProducerFactory` · `MockProducer`로 `KafkaTemplate`을 만�
 - 스냅샷 비교에서 `eventId`를 빼는 이유: 스냅샷 값은 손으로 쓴 고정값이라 seed로 만들 수 없다. 기각: 스냅샷 `eventId`를 생성기 출력으로 바꾸는 안(contracts 스냅샷이 fake-pg 생성기 구현에 묶인다).
 - 전체 컨텍스트를 띄우는 테스트(`EchoWebAdapterTracingTest`)는 브로커가 없으므로 `FdsKafkaAutoConfiguration`을 `spring.autoconfigure.exclude`에 넣는다. 넣지 않으면 `KafkaTopicVerifier`가 기동 때 실패한다.
 
+**결제 WebAdapter** (`infrastructure/adapter/inbound/web/payment/PaymentWebAdapter`, `POST /v1/payments`)
+
+| 항목 | 결정 |
+|---|---|
+| 주입 | `AuthorizePaymentUseCase`만 |
+| 메서드 | `suspend fun authorizePayment(@RequestHeader(IDEMPOTENCY_KEY, required = false) idempotencyKey: String?, @RequestBody request: AuthorizePaymentRequest): ApiResponse<PaymentAuthorizationResponse>` |
+| 응답 | 200(같은 키 재요청도 200), `ApiResponse.ok(PaymentAuthorizationResponse.from(result))`. `status` 필드 없음(§6.1) |
+| 헤더 | `required = false`인 `String?`로 받아 `IdempotencyKeyHeader.parse(raw): UUID`(`dto/PaymentDtos.kt`의 `private object`)로 바꾼다. null · 길이 36 아님 · `UUID.fromString` 실패는 각각 메시지가 다른 `InvalidPaymentRequestException`이다. 헤더 이름 상수 `IDEMPOTENCY_KEY`도 이 파일에 둔다 |
+| 본문 형식 오류 | 컨트롤러 안 `@ExceptionHandler(ServerWebInputException::class)`가 400 `INVALID_PAYMENT_REQUEST` + 고정 문구("결제 요청 본문 형식이 올바르지 않습니다")로 돌려준다. Jackson 원문 메시지는 응답에 싣지 않고 DEBUG 로그로만 남긴다 |
+| 로그 | 성공은 남기지 않는다. 400 · 422 · 503은 `GlobalExceptionHandler`가 처리한다 |
+
+| DTO (`dto/PaymentDtos.kt`) | 필드 | 매핑 |
+|---|---|---|
+| `AuthorizePaymentRequest` | `userId: String` · `merchantId: String` · `mcc: String` · `amount: Long` · `currency: String` · `channel: Channel` · `country: String` · `cardMasked: String` · `simulatedApprovedAt: Instant?` | `toCommand(key: UUID)` → `AuthorizePaymentCommand(key, PaymentRequestModel(...))` |
+| `PaymentAuthorizationResponse` | `txnId: String` · `approvedAt: Instant` | `companion from(result)` |
+
+- 요청 필드는 non-null 타입이고 `channel`은 domain enum으로 바로 받는다. 없거나 null이거나 없는 값이면 Jackson이 실패하고 위 처리기가 400으로 바꾼다. DTO에서 필드를 하나씩 검사하지 않는다.
+- 값 규칙(`amount > 0` · `mcc` · `country` · 빈 문자열)은 DTO에서 다시 보지 않는다. `PaymentRequestModel` 생성자와 contracts `Money` · `UserId`가 막는다.
+- 헤더를 `required = true`로 두지 않는 이유: 없을 때 Spring 예외가 되어 고정 문구로만 나가고 "없음 / 36자 아님 / UUID 아님"을 구분하지 못한다.
+- 기각: DTO 필드를 전부 nullable로 두고 `toCommand`에서 검사하는 안(깨진 JSON · 타입 불일치는 여전히 500이라 처리기가 어차피 필요하다). shared `GlobalExceptionHandler`만으로 처리하는 안(shared는 `FakePgErrorCode`를 몰라 공통 코드가 나가고 §6.1의 "400은 `INVALID_PAYMENT_REQUEST` 하나"와 어긋난다). 컨트롤러 안 처리기는 advice보다 먼저 적용되므로 shared의 공통 400(code-convention §6)과 함께 있어도 된다.
+
+**WebAdapter 테스트** (`PaymentWebAdapterTest`)
+
+`WebTestClient.bindToController(adapter).controllerAdvice(GlobalExceptionHandler())`와 UseCase 대역(받은 커맨드를 기록하고 정한 예외를 던진다)을 쓴다.
+
+| 테스트 | 확인 |
+|---|---|
+| 성공 | 200, `{"data":{"txnId","approvedAt"}}`, `status` 없음, 커맨드의 키 · 필드 |
+| 헤더 없음 · `1-2-3-4-5` · 36자지만 UUID 아님 | 400 `INVALID_PAYMENT_REQUEST`, UseCase 호출 없음 |
+| 필드 누락 · `channel: "CARD"` · 깨진 JSON · `amount: "abc"` | 400 `INVALID_PAYMENT_REQUEST`, UseCase 호출 없음 |
+| `amount: 0` · `mcc: "57"` | 400 (domain 생성자) |
+| UseCase가 422 · 503을 던진다 | 그 상태와 `IDEMPOTENCY_KEY_MISMATCH` · `PG_UNAVAILABLE` |
+
 ### 8.2 traffic-bot
 
 | domain 애그리거트 | 내용 |
@@ -609,6 +650,19 @@ spring-kafka `MockProducerFactory` · `MockProducer`로 `KafkaTemplate`을 만�
 - **난수는 `RunRandom` 한 곳에서만 만든다.** seed와 사용자 번호로 사용자별 `Random`을 파생하고, sampler · planner는 `Random`을 인자로만 받는다. 작업자가 여러 개라 전역 난수 하나를 나눠 쓰면 소비 순서가 실행마다 달라져 §2.3 재현성이 깨진다. 503 재시도는 난수를 소비하지 않는다.
 - application은 **실행 제어**(시작 · 조회 · 대기열 · 취소 · 상태 전이 · 409, §5.1 · §5.6)와 **거래 생성 · 전송**(사용자별 다음 거래, 처리량 상한, 작업자, 재시도, 정답 발행)을 다른 핸들러로 나눈다. 테스트 대상이 다르다: 앞은 상태 전이와 409, 뒤는 사용자별 순서와 재현성.
 - outbound 포트: fake-pg client(`@HttpExchange`, 200 · 400 · 422 · 503을 결과 타입으로 바꾼다, ADR-0013), message(정답 · 실행 명세 발행).
+
+**fake-pg 승인 클라이언트**
+
+| 항목 | 결정 |
+|---|---|
+| 포트 | `PaymentCommandClientPort.authorizePayment(idempotencyKey: UUID, request: PaymentClientRequest): PaymentClientResult` (`application/port/outbound/client/PaymentClientPorts.kt`) |
+| 결과 | sealed `PaymentClientResult`: `Approved(txnId, approvedAt)` · `Rejected(code, message)`(400 · 422, 다시 보내도 같다) · `Unavailable(reason)`(503 · 그 밖의 5xx · timeout · 연결 실패, 같은 키로 다시 보낼 수 있다) |
+| HTTP | `FakePgPaymentHttpClient`(`@HttpExchange`, `@PostExchange("/v1/payments")`, `suspend`, `Idempotency-Key` 헤더 + 본문). `/carry`용 `FakePgHttpClient`와 따로 둔다 |
+| timeout | 승인용 `WebClient`를 따로 만든다. response timeout은 `sim.fake-pg.payment-response-timeout-millis`(15000)이고 fake-pg `delivery.timeout.ms`(10초)보다 길어야 한다. 짧으면 fake-pg가 아직 ack를 기다리는 동안 봇이 재시도해 같은 키 요청이 겹친다. connect timeout과 주소는 `sim.fake-pg.*`를 같이 쓴다 |
+| 어댑터 | `PaymentCommandClientAdapter`(`outbound/client/fakepg/`). 상태 코드와 예외를 결과 타입으로 바꾸는 일만 한다. 재시도는 application이 한다(§5.1) |
+
+- 결과 타입으로 돌려주는 이유: 400 · 422 · 503은 봇에게 정상 갈래다(실행을 `FAILED`로 끝내거나 같은 키로 재시도한다, §5.1). 예외로 올리면 핸들러가 `catch`로 갈래를 나누게 된다.
+- **연결 확인 결제**(`RequestSmokePaymentUseCase`, §5.5 `/pay` · §5.1 `POST /api/sim/payments`)가 이 포트의 첫 사용처다. 핸들러는 설정 `sim.smoke-payment.*`와 받은 금액 · 키로 요청을 만들어 포트를 한 번 부르고 결과를 그대로 돌려준다. 시나리오 실행이 생기면 UseCase · 두 입구 · 설정을 지우고 포트와 클라이언트는 남긴다.
 
 **domain 모델과 타입**
 

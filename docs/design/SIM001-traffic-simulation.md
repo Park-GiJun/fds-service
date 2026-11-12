@@ -504,7 +504,7 @@ traffic-bot 쪽 클라이언트는 ADR-0013 "구현 스택"대로 `@HttpExchange
 
 | 포트 | 메서드 | 내용 |
 |---|---|---|
-| `PaymentMessagePort` (`PaymentMessagePorts.kt`) | `publishTransactionAuthorized(TransactionAuthorizedV1): Unit` | `payment.transaction.authorized.v1` 발행, ack 대기. 실패하면 `PgUnavailableException`(503) |
+| `PaymentCommandMessagePort` (`PaymentMessagePorts.kt`) | `publishTransactionAuthorized(TransactionAuthorizedV1): Unit` | `payment.transaction.authorized.v1` 발행, ack 대기. 실패하면 `PgUnavailableException`(503) |
 
 | 누가 | 하는 일 |
 |---|---|
@@ -530,8 +530,37 @@ traffic-bot 쪽 클라이언트는 ADR-0013 "구현 스택"대로 `@HttpExchange
 - 기각: `rand_a` 12비트를 카운터로 쓰는 단조 증가(RFC 9562 method 1). 마지막 ms와 카운터를 상태로 들고 동시 요청 사이에서 잠가야 하는데, 얻는 것은 같은 ms 안 정렬뿐이다.
 - 기각: `libs/shared` 자동 설정(`@ConditionalOnMissingBean`). Spring 기능이 아닌 평범한 클래스이고, 자동 설정이 앱의 `Clock` 빈에 의존하게 된다.
 - 기각: 표준 라이브러리 · 외부 라이브러리 생성 함수. 시계를 주입받지 못해 고정 시각 테스트와 스냅샷 비교를 할 수 없다.
-- 기동 시 `RequiredTopics(mapOf(FdsTopics.TRANSACTION_AUTHORIZED_V1 to 12))`로 파티션 수를 검증한다 (`infra/kafka/create-topics.sh`).
-- 어댑터 테스트는 고정 `Clock` · `Random`으로 만든 발행 JSON을 contracts 스냅샷 `payment.transaction.authorized.v1.json`과 비교한다.
+- 기동 시 `RequiredTopics(FdsTopics.PARTITIONS.filterKeys { it == FdsTopics.TRANSACTION_AUTHORIZED_V1 })`로 파티션 수를 검증한다. 빈은 `shared/infrastructure/config/KafkaTopicConfig`에 둔다. 파티션 수는 contracts `FdsTopics.PARTITIONS`가 정본이라 숫자를 다시 쓰지 않는다.
+
+**승인 이벤트 message 어댑터**
+
+| 항목 | 결정 |
+|---|---|
+| 위치 · 이름 | `infrastructure/adapter/outbound/message/PaymentMessagePortAdapters.kt`의 `PaymentCommandMessageAdapter : PaymentCommandMessagePort` (`@Component`, naming §2.2) |
+| 주입 | `KafkaTemplate<String, String>`(Boot 자동 설정) · `UuidV7Generator` |
+| 상수 | `TOPIC = FdsTopics.TRANSACTION_AUTHORIZED_V1` · `PRODUCER = "fake-pg"` (companion) |
+| 직렬화 | `ContractJson.write(EventEnvelope.forTopic(...))`를 `try` **밖**에서 한다. Jackson 실패는 버그라 500으로 나간다 |
+| 전송 | `kafkaTemplate.send(TOPIC, payload.userId.value, json).await()`. timestamp 인자가 없는 형태라 레코드 timestamp는 producer가 정한다(CreateTime). `ProducerRecord`를 직접 만들지 않는다 |
+| 잡는 예외 | spring `KafkaException`(비동기 실패: future가 `KafkaProducerException`으로 끝난다. ack 타임아웃 · `delivery.timeout.ms` · `max.block.ms`) · Apache `KafkaException`(`send()` 동기 실패). 둘 다 `PgUnavailableException`으로 바꾼다. 이름이 같아 import alias를 쓴다. `CancellationException`은 먼저 다시 던진다 |
+| trace | `spring.kafka.template.observation-enabled: true`가 producer span과 `traceparent` 헤더를 싣는다. 어댑터는 tracing API를 쓰지 않는다 |
+| 로그 | 발행마다 INFO를 남기지 않는다(code-convention §7). 실패만 WARN(봇 재시도로 복구된다) |
+
+- 요청이 취소되면 `await()`가 future를 cancel해도 레코드는 나갈 수 있다. 원장에 `AUTHORIZED`만 남아 재시도가 다시 발행하고, 같은 `txnId` 중복은 소비자가 흡수한다(위 `eventId` 규칙). 따로 처리하지 않는다.
+
+**어댑터 테스트** (`PaymentCommandMessageAdapterTest`, 브로커 없음)
+
+spring-kafka `MockProducerFactory` · `MockProducer`로 `KafkaTemplate`을 만들고, 고정 `Clock` · seed `Random`으로 `UuidV7Generator`를 만든다. 실제 브로커 발행은 M0-01 curl 확인에서 본다.
+
+| 테스트 | 확인 |
+|---|---|
+| 스냅샷 | value JSON 트리에서 `eventId`를 뺀 나머지가 contracts 스냅샷 `payment.transaction.authorized.v1.json`과 같다 |
+| `eventId` | version 7 UUID이고 앞 48비트가 고정 시계 ms다 |
+| 레코드 | topic, key = `userId`, `timestamp() == null` |
+| 실패 | `MockProducer.errorNext(TimeoutException)`이면 `PgUnavailableException` |
+
+- 스냅샷은 contracts **testFixtures**(`src/testFixtures/resources/snapshots/`)에 두고 `ContractSnapshots.read(topic)`로 읽는다. 발행 앱 테스트와 contracts `ContractSnapshotTest`가 같은 파일을 본다.
+- 스냅샷 비교에서 `eventId`를 빼는 이유: 스냅샷 값은 손으로 쓴 고정값이라 seed로 만들 수 없다. 기각: 스냅샷 `eventId`를 생성기 출력으로 바꾸는 안(contracts 스냅샷이 fake-pg 생성기 구현에 묶인다).
+- 전체 컨텍스트를 띄우는 테스트(`EchoWebAdapterTracingTest`)는 브로커가 없으므로 `FdsKafkaAutoConfiguration`을 `spring.autoconfigure.exclude`에 넣는다. 넣지 않으면 `KafkaTopicVerifier`가 기동 때 실패한다.
 
 ### 8.2 traffic-bot
 

@@ -307,7 +307,8 @@ Discord도 봇 제어 화면과 같은 위치다: **§5.1 제어 API의 클라�
 
 **구현 규칙**
 - **발행 ack를 기다리는 동안 DB 트랜잭션을 열어 두지 않는다.** 1(조회)·3(추가)·5(추가)는 각각 짧은 트랜잭션이고 4는 트랜잭션 밖이다. ack 대기(최대 `delivery-timeout-ms`)가 커넥션을 붙잡으면 동시 요청 몇 개로 풀이 바닥난다.
-- UNIQUE 경합(추가가 0행)으로 1단계부터 다시 읽는 재시도는 **최대 3회**다. 넘으면 503 `PG_UNAVAILABLE`.
+- UNIQUE 경합(추가가 0행)으로 1단계부터 다시 읽는 재시도는 **최대 3회**다(첫 조회를 합쳐 최대 4회). 넘으면 503 `PG_UNAVAILABLE`.
+- **같은 키 요청은 fake-pg 안에서 줄을 세운다.** 1~5단계를 키 단위 코루틴 `Mutex` 안에서 진행한다(§8.1). 원장만으로는 "이전 시도가 발행 중 실패한 `AUTHORIZED`"와 "다른 요청이 지금 발행 중인 `AUTHORIZED`"를 구분하지 못한다. 줄을 세우지 않으면 병렬 요청들이 다시 읽은 뒤 각자 `RetryPublish`로 발행해 같은 `txnId` 레코드가 여러 건 나간다. fake-pg가 인스턴스 하나라는 전제에 기댄다. 기각: 확인 기준을 "레코드 ≥ 1건"으로 완화(중복은 소비자가 흡수하지만 이전 구현과의 비교 기준을 잃는다), PostgreSQL advisory lock(발행 동안 트랜잭션을 잡는다), 처리 중이면 409(`created_at`과 시간으로 판정하고 봇 동작이 늘어난다).
 - **같은 키, 다른 본문 → 422 `IDEMPOTENCY_KEY_MISMATCH`.** 재발행 이벤트는 원장에 없는 필드(`merchantId`·`mcc`·`channel`·`country`·`cardMasked`)를 그때 받은 요청에서 채우므로, 본문이 바뀌면 같은 `txnId`로 내용이 다른 이벤트가 나간다. 원장에 있는 `userId`·금액·통화만 비교한다. 원장에 없는 필드까지 막으려면 요청 해시 컬럼이 필요한데, 봇은 항상 같은 본문으로 재시도하므로 두지 않는다.
 - **발행 실패는 503 `PG_UNAVAILABLE`이다.** 봇은 같은 키로 재시도한다.
 - `approvedAt`은 **마이크로초로 자른다**(`simulatedApprovedAt` 포함). 원장 `TIMESTAMPTZ`가 마이크로초까지라, 자르지 않으면 첫 발행과 재발행의 `approvedAt`이 달라진다. `simulatedApprovedAt`의 미래 시각 검사는 새 판정(3의 새 `AUTHORIZED`)에서만 한다.
@@ -472,7 +473,7 @@ traffic-bot 쪽 클라이언트는 ADR-0013 "구현 스택"대로 `@HttpExchange
 | 위치 | 내용 |
 |---|---|
 | domain `payment` | 결제 원장(naming §1 `PaymentLedger` · `PaymentLedgerEntry` · `PaymentLedgerEntryType` · `PaymentLedgerState` · `PaymentLedgerDecision`). 한 키의 기록들로 현재 상태 판단과 다음 동작 판정, 같은 키 · 다른 본문 판정(§6.1 422), 미래 시각 판정(§2.4), `approvedAt` 마이크로초 절단, `txnId`(ULID) 생성, `amount > 0` 검증 |
-| application | 승인 핸들러가 §6.1 1~5단계를 진행한다. 트랜잭션은 단계마다 `TransactionPort`로 짧게 열고, 발행(4단계)은 트랜잭션 밖이다. 추가가 `Conflict`(UNIQUE 경합)면 1단계부터 최대 3회 다시 읽는다 |
+| application | 승인 핸들러가 §6.1 1~5단계를 진행한다(아래 "승인 핸들러"). 트랜잭션은 단계마다 `TransactionPort`로 짧게 열고, 발행(4단계)은 트랜잭션 밖이다. 추가가 `Conflict`(UNIQUE 경합)면 1단계부터 최대 3회 다시 읽는다 |
 | outbound 포트 | persistence(원장 조회 · 추가, 아래), message(승인 이벤트 발행, ack 대기, 아래) |
 | 예외 | `FakePgErrorCode` · `FakePgExceptions.kt`(`shared/domain/exception`): `INVALID_PAYMENT_REQUEST` → `ValidationException`(400), `IDEMPOTENCY_KEY_MISMATCH` → `UnprocessableException`(422), `PG_UNAVAILABLE` → `UnavailableException`(503) |
 
@@ -499,6 +500,38 @@ traffic-bot 쪽 클라이언트는 ADR-0013 "구현 스택"대로 `@HttpExchange
 - `ON CONFLICT DO NOTHING`은 트랜잭션을 aborted로 만들지 않는다. 그래서 `Conflict` 뒤에도 `write { }`가 정상으로 커밋된다. `PaymentLedgerTableTest`에서 세 제약이 모두 `Conflict`가 되는지, `Conflict` 뒤 커밋과 다음 트랜잭션이 정상인지, CHECK 위반은 예외인지를 본다.
 - `Conflict`는 kernel `ConflictException`(409)과 다르다. 밖으로 나가는 응답이 아니라 핸들러 안의 재조회 신호다.
 - 기각: 어댑터가 `write { }` 안에서 UNIQUE 위반 예외를 잡아 `ConstraintViolations.nameOf`로 판별하는 안. 위반 뒤 트랜잭션이 aborted가 되어 커밋에서 r2dbc-postgresql이 `PostgresqlRollbackException`을 던지고, 그 예외에는 제약 이름이 없어 재조회 신호로 알아볼 수 없다(실제 PostgreSQL로 확인). savepoint로 추가를 감싸는 안(어댑터가 트랜잭션을 여는 셈이다). 어댑터가 예외를 던지고 핸들러가 `write` 밖에서 판별하는 안(포트가 sealed 결과를 돌려줄 수 없다, code-convention §3.1).
+
+**승인 핸들러** (`application/handler/PaymentCommandHandler`, `AuthorizePaymentUseCase`)
+
+| 항목 | 결정 |
+|---|---|
+| 주입 | `TransactionPort` · `PaymentLedgerQueryPersistencePort` · `PaymentLedgerCommandPersistencePort` · `PaymentCommandMessagePort` · `TxnIdGenerator` · `Clock` |
+| `TxnIdGenerator` 빈 | `UuidV7Generator`와 같은 config에서 `Random.Default`로 등록한다 (code-convention §3.1) |
+| 같은 키 줄 세우기 | 키 단위 코루틴 `Mutex` 256칸(`Array(256) { Mutex() }`, `idempotencyKey.hashCode()`로 칸 선택). `withLock` 안에서 1~5단계를 진행한다(§6.1). 기다린 요청은 앞 요청이 끝난 뒤 읽으므로 `Published`를 보고 재발행 없이 200이다 |
+| 재시도 | `MAX_ATTEMPTS = 4`(첫 조회 + 다시 읽기 3회). 시도 하나가 `Conflict`면 null을 돌려 다시 읽고, 다 쓰면 `PgUnavailableException`(503). 다시 읽을 때 백오프는 없다 |
+| 판정 갈래 | `decide` 결과를 `when`으로 `else` 없이 나눈다. `KeyMismatch` → `IdempotencyKeyMismatchException`(422), `AlreadyPublished` → 원장 값으로 결과, `RetryPublish` → 발행 + `PUBLISHED`, `NewAuthorization` → `ApprovalTime.resolve`(미래 시각 400) · `txnId` 생성 · `AUTHORIZED` 추가(`Conflict`면 다시 읽기) → 발행 + `PUBLISHED` |
+| 발행 + `PUBLISHED` | 페이로드를 만들어 발행한다(트랜잭션 밖, 실패하면 503이 그대로 올라간다). 그다음 `write { append(published) }`. 이 추가가 `Conflict`여도 성공이다: `(key, PUBLISHED)`는 하나뿐이고 그 키의 `txnId`도 하나라, 다른 요청이 이미 같은 사실을 적은 것이다 |
+| `PUBLISHED` 기록 | `PaymentLedgerEntryModel.authorized(key, txnId, request, approvedAt).published()`로 만든다. `RetryPublish`에서도 같다(`decide`가 `userId` · 금액 · 통화가 같음을 확인했다) |
+| 페이로드 | 핸들러의 `private fun authorizedPayload(txnId, approvedAt, request)`. `txnId` · `approvedAt`은 원장, 나머지는 이번 요청에서, `channel`은 `channel.name` (위 message 포트 표) |
+| 로그 | 거래마다 INFO를 남기지 않는다. 다시 읽기는 DEBUG, 재시도를 다 써서 503이면 WARN |
+
+- 검사 순서는 §6.1과 같다: 형식 검증(WebAdapter · domain 생성자) → 원장 조회 · 422 → 새 판정일 때만 미래 시각(`ApprovalTime.resolve`는 `NewAuthorization` 갈래에만 있다).
+- `Mutex`가 같은 키 경합을 없애므로 3회 재조회는 남는 안전장치다(다른 키끼리 `txn_entry` 충돌 등). 같은 칸을 쓰는 다른 키도 줄을 서지만, 평소 발행은 ms 단위라 256칸이면 충분하다.
+
+**핸들러 테스트** (`PaymentCommandHandlerTest`)
+
+진짜 DB(`TestDatabase.migrated("fake-pg")` + 원장 어댑터)와 발행 대역 `FakePaymentCommandMessagePort`(받은 페이로드를 쌓고, 정한 횟수만큼 `PgUnavailableException`을 던진다)를 쓴다.
+
+| 테스트 | 확인 |
+|---|---|
+| 첫 승인 | 결과 `txnId` · `approvedAt`, 원장 2행, 발행 1건, 페이로드 필드 |
+| 같은 키 재요청 | 같은 결과, 발행 수가 늘지 않는다 |
+| 같은 키 · 다른 금액 | 422, 발행 없음 |
+| 발행 실패 후 재시도 | 첫 요청 503 · 원장은 `AUTHORIZED`만. 재시도하면 같은 `txnId`로 발행되고 `PUBLISHED`가 추가된다 |
+| 재발행 필드 | 재시도 요청의 `merchantId`가 바뀌면 페이로드는 재시도 요청 값이다 |
+| 미래 시각 | 새 판정이면 400 · 원장 0행. 이미 `AUTHORIZED`가 있으면 미래 시각이어도 재발행에 성공한다 |
+| 경합 | `Conflict`를 N번 돌려주는 append 대역: 1번이면 성공, 4번이면 503 |
+| 병렬 8건 | 전부 같은 `txnId`, 원장 2행, 발행 1건 |
 
 **승인 이벤트 message 포트**
 

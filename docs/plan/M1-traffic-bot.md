@@ -14,7 +14,7 @@ M2부터 detection이 받는 입력이 손으로 넣은 거래가 아니라 페�
 - [ ] 이전 구현의 확인 기준(승인 수 = 정답 수, 사용자별 `approvedAt` 역전 0, `SPIKE_10X` 배수 범위)을 통과한다. → [01](M1/01-traffic-bot-run.md) 확인 기준
 - [ ] 정답(`sim.ground-truth.recorded.v1`) · 실행 명세(`sim.run.started.v1`)가 contracts 스냅샷과 같은 모양으로 발행된다.
 - [ ] 연결 확인 결제(`/pay` · `POST /api/sim/payments`)를 지웠다.
-- [ ] 봇과 콘솔이 홈서버에 떠 있고 호스트에 포트를 열지 않는다 (SIM001 §5.2).
+- [ ] 봇과 콘솔이 홈서버에 떠 있다. 봇은 호스트에 포트를 열지 않고 콘솔은 `https://fds.gijun.net`으로 열려 있다 (SIM001 §5.2).
 - [ ] 콘솔의 시나리오 실행 · 실행 현황 화면이 제어 API로 동작한다 (SIM001 §5.4).
 
 ## 단계 파일
@@ -32,7 +32,7 @@ M2부터 detection이 받는 입력이 손으로 넣은 거래가 아니라 페�
 | 3 | 채팅 adapter의 3초 응답 제한 (먼저 ack하고 adapter 소유 scope에서 UseCase 호출) | SIM001 §5.6 미결 표 | 01의 8 |
 | 4 | 실행 완료 · 실패 알림을 요청 채널로 보낼지 | SIM001 §5.6 미결 표 | 01의 8 |
 | 5 | UUIDv7을 만드는 방법을 하나로: §8.2는 `runId`를 `kotlin.uuid.Uuid`로 만든다고 적고, envelope `eventId`는 `libs/shared` `UuidV7Generator`다(naming §10). 봇의 `runId` · `eventId`를 어느 쪽으로 만들지 정한다 | SIM001 §8.2 | 01의 1 · 6 |
-| 6 | 공개 경로로 제어를 열지 (SSH 터널 유지 / 콘솔 앞에 인증 + rate 상한) | SIM001 §5.2 | 01의 10~12 |
+| 6 | 콘솔 인증 (호스트 nginx Basic / `lab-server` 로그인 재사용 / 콘솔 자체 로그인). 실행 제어 API를 콘솔에 붙이기 전에 정한다 | SIM001 §5.2 | 01의 10 · 12 |
 | 7 | Slack 연결 방식 · 라이브러리 · env 이름 | SIM001 §5.6 미결 표 | 01의 13 |
 
 ## M1에서 하지 않는 것

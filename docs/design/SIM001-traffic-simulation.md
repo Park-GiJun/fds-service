@@ -174,12 +174,20 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 ### 5.2 접근 경로
 봇은 FDS 바깥이라 gateway 뒤에 두지 않는다. 호스트에 포트를 노출하지 않는다(ADR-0008).
 
-**미결정: 공개 경로로 제어를 열지.** 정해질 때까지는 "SSH 터널로만 접근"이다. 봇도 콘솔(§5.4)도 호스트에 포트를 열지 않는다.
-- 콘솔을 공개 주소에 그대로 열면 누구나 시뮬레이션을 돌려 공유 인프라에 부하를 줄 수 있다. N100 한 대에서 Kafka와 DB를 함께 쓴다.
-- 선택지: SSH 터널 유지 / 콘솔 앞에 인증 + 서버에서 rate 상한 강제.
-- 봇 자체에는 인증이 없다. 그래서 봇 포트를 호스트에 열면 안 되고, 콘솔을 열려면 인증을 먼저 정한다.
-- 콘솔 nginx는 봇과 같은 Docker 네트워크(`fds-net`)에서 `fds-traffic-bot:19322`로 넘긴다.
-- curl로 직접 부를 때도 SSH 터널을 쓴다.
+**콘솔은 `https://fds.gijun.net`으로 공개한다.** 봇 포트는 호스트에 열지 않는다.
+
+```
+[브라우저] ──▶ 호스트 nginx (fds.gijun.net, TLS) ──▶ 127.0.0.1:19330 콘솔 nginx ──▶ /api/sim/ ──▶ fds-traffic-bot:19322
+```
+
+- 호스트 nginx는 다른 `*.gijun.net` 사이트처럼 와일드카드 인증서(`gijun.net-0001`)로 TLS를 끝내고 통째로 넘긴다. 경로를 가르지 않는다. 설정의 정본은 `deploy/nginx/fds.gijun.net.conf`이고 사람이 적용한다.
+- 콘솔 컨테이너는 `127.0.0.1:19330`에만 포트를 연다. 바깥에서 직접 닿지 않는다.
+- 콘솔 nginx는 봇과 같은 Docker 네트워크(`fds-net`)에서 `/api/sim/`만 봇으로 넘기고, IP당 5r/s(burst 10)를 넘으면 429를 돌려준다.
+- 봇 자체에는 인증이 없다. 공개 주소에서 누구나 `/api/sim/**`를 부를 수 있으므로, 공개된 API가 무엇을 할 수 있는지가 곧 위험의 크기다.
+
+**미결정: 인증.** 지금 열린 API는 연결 확인(echo · carry)뿐이라 요청 수 상한만 둔다. **실행 제어 API(§5.1 `runs` · §5.6 시나리오 실행)를 콘솔에 붙이기 전에 인증을 정한다.** 누구나 시뮬레이션을 돌리면 N100 한 대에서 같이 쓰는 Kafka와 DB에 부하가 간다.
+- 선택지: 호스트 nginx Basic 인증 / `lab-server` 로그인(`auth_request`) 재사용 / 콘솔 자체 로그인.
+- curl로 봇을 직접 부를 때는 SSH 터널을 쓴다.
 
 ### 5.3 실행 명세 (`sim.run.started.v1`)
 - 실행을 시작하면 봇이 명세를 **`sim.run.started.v1`**(key = `runId`, 파티션 1)에 발행한다. 품질 리포트는 정답·알림과 함께 이 토픽을 읽는다 (§7.2).
@@ -198,7 +206,7 @@ FDS 바깥 시스템(봇, 가짜 PG)의 설계 문서다. FDS 서비스는 이 �
 | 항목 | 값 |
 |---|---|
 | 개발 서버 | `frontend/gradlew jsBrowserDevelopmentRun` (19330). `/api/sim`은 env `TRAFFIC_BOT_URL`(없으면 `http://localhost:19322`)로 넘긴다 |
-| 배포 | `frontend/Dockerfile`(nginx). `/api/sim/`을 `fds-traffic-bot:19322`로 넘긴다. 호스트에 포트를 열지 않는다 (§5.2) |
+| 배포 | `deploy/docker-compose.yml`의 `console`(`frontend/Dockerfile`, nginx, `mem_limit` 64m, `fds-net`, `127.0.0.1:19330`). `/api/sim/`을 `fds-traffic-bot:19322`로 넘긴다. Jenkins 잡의 `SERVICE=console`로 따로 올릴 수 있다. 공개 주소는 `https://fds.gijun.net`이다 (§5.2) |
 | 구조 | `nav/Menu`(메뉴 그룹 · 경로 · 상태) → `ui/Layout`(사이드바 · 헤더 · 푸터) → `page/*`. API 호출은 `api/`, 응답 모델은 `model/` |
 | 메뉴 | 메뉴 하나가 경로 하나다. API가 아직 없는 화면은 `PLANNED`로 두고 마일스톤 · 근거 문서를 보여 주는 자리 화면이 뜬다. API가 생기면 같은 경로에서 연다 |
 | 디자인 시스템 | `styles.css`의 CSS 변수(색 · 글자 · 간격 · 라이트/다크)와 `ui/Parts`의 컴포넌트. 목록은 `/system/design` 화면이다. 화면은 이것만으로 만든다 |

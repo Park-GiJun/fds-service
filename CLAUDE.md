@@ -205,7 +205,7 @@ services/<svc>/   com.gijun.fds.<svc>/
 - 봇의 금액 분포는 페르소나별 log-normal이다. 시나리오와 rate는 제어 API로 바꿀 수 있게 한다.
 - **봇 제어의 첫 클라이언트는 Discord이고 봇 제어 화면은 그다음이다** (SIM001 §5.5, 2026-10-27). Discord 어댑터도 명령을 커맨드로 바꿔 UseCase를 부르는 일만 한다. 봇 토큰은 env `DISCORD_BOT_TOKEN`으로만 받고 로그에 남기지 않는다. 어댑터는 traffic-bot의 `infrastructure/adapter/inbound/discord`, 라이브러리는 JDA, 명령은 슬래시 명령이다 (ADR-0013).
 - **봇 입력 경로는 콘솔 · Discord · Slack 셋이다** (`ControlClient`, SIM001 §5.6, 2026-10-30). 명령은 "시나리오 실행"(`run` · `status` · `cancel`)이고, 명령 하나가 따라잡기 후 끝나는 실행 하나다. 동시에 온 요청은 대기열에 쌓이며, 넣기·꺼내기·취소는 핸들러가 원자적으로 한다 (adapter가 판단하지 않는다). 실행 간 오염은 userId에 `runKey`(runId 끝 8자)를 넣어 막는다. FDS 쪽에 실행 표시를 보게 하지 않는다.
-- **콘솔(`frontend/`)은 봇 제어 API의 클라이언트일 뿐이다** (ADR-0020). 상태를 갖지 않고, Kafka·fake-pg에 직접 붙지 않으며, 규칙(409 등)을 따로 판단하지 않는다. 봇에 CORS를 열지 않는다: 화면은 같은 출처의 `/api/sim/**`만 부르고 개발 서버 proxy · nginx가 봇으로 넘긴다. 봇에는 인증이 없으므로 봇과 콘솔 모두 포트를 호스트에 열지 않고 SSH 터널로만 접근한다. 공개 경로를 열지는 미결정이다 (SIM001 §5.2). 화면이 하는 일은 전부 curl로도 할 수 있어야 한다 (SIM001 §5.4). 화면은 `styles.css` 토큰과 `ui/` 컴포넌트로만 만든다.
+- **콘솔(`frontend/`)은 봇 제어 API의 클라이언트일 뿐이다** (ADR-0020). 상태를 갖지 않고, Kafka·fake-pg에 직접 붙지 않으며, 규칙(409 등)을 따로 판단하지 않는다. 봇에 CORS를 열지 않는다: 화면은 같은 출처의 `/api/sim/**`만 부르고 개발 서버 proxy · 콘솔 nginx가 봇으로 넘긴다. **콘솔은 `https://fds.gijun.net`으로 공개한다**: 호스트 nginx가 TLS를 끝내고 `127.0.0.1:19330`(콘솔 컨테이너)으로 통째로 넘긴다. 봇에는 인증이 없으므로 봇 포트는 호스트에 열지 않고, 콘솔 nginx가 `/api/sim/`에 요청 수 상한을 건다. **실행 제어 API(M1)를 콘솔에 붙이기 전에 인증을 정한다** (SIM001 §5.2). 화면이 하는 일은 전부 curl로도 할 수 있어야 한다 (SIM001 §5.4). 화면은 `styles.css` 토큰과 `ui/` 컴포넌트로만 만든다.
 - 봇의 시간·난수는 seed를 줄 수 있게 만든다. 같은 seed면 같은 거래열이 나와야 품질 리포트를 재현할 수 있다.
 - 콜드스타트는 **가상 시계 따라잡기**로 푼다: `T0 − 90일`에서 출발해 현재를 따라잡고(`CATCH_UP`) 실시간(`REALTIME`)으로 바뀐다. 가상 시계는 벽시계를 앞지르지 않는다 (`docs/design/SIM001-traffic-simulation.md`).
 - Kafka 레코드 timestamp는 **발행 시각 그대로** 둔다. `approvedAt`을 넣으면 보존 7일 때문에 과거 거래가 바로 삭제 대상이 된다.
@@ -228,7 +228,7 @@ services/<svc>/   com.gijun.fds.<svc>/
 - **DB URL 환경변수는 서비스별로 따로 둔다** (`DETECTION_DB`, `ALERT_DB` …). 하나로 합치면 조인하고 싶어지고, 그러면 경계가 무너진다.
 - 토픽은 `infra/kafka/create-topics.sh`로 **명시적으로 만든다.** 자동 생성에 기대지 않는다.
 - 시크릿은 환경변수로 통일한다: `.env` / `deploy/.env`(미추적). fallback 기본값을 두지 않는다. 값이 없으면 부팅 실패가 정상이다. webhook URL을 커밋하지 않는다.
-- 호스트에 노출하는 포트는 gateway뿐이다. 서비스마다 `mem_limit`을 지정한다.
+- 호스트에 노출하는 포트는 gateway와 콘솔뿐이다. 콘솔은 `127.0.0.1:19330`에만 열고 호스트 nginx(`fds.gijun.net`, 정본 `deploy/nginx/fds.gijun.net.conf`)가 넘긴다. 서비스마다 `mem_limit`을 지정한다.
 
 ## 리뷰 체크리스트 (Claude가 리뷰할 때)
 

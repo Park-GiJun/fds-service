@@ -473,7 +473,7 @@ traffic-bot 쪽 클라이언트는 ADR-0013 "구현 스택"대로 `@HttpExchange
 |---|---|
 | domain `payment` | 결제 원장(naming §1 `PaymentLedger` · `PaymentLedgerEntry` · `PaymentLedgerEntryType` · `PaymentLedgerState` · `PaymentLedgerDecision`). 한 키의 기록들로 현재 상태 판단과 다음 동작 판정, 같은 키 · 다른 본문 판정(§6.1 422), 미래 시각 판정(§2.4), `approvedAt` 마이크로초 절단, `txnId`(ULID) 생성, `amount > 0` 검증 |
 | application | 승인 핸들러가 §6.1 1~5단계를 진행한다. 트랜잭션은 단계마다 `TransactionPort`로 짧게 열고, 발행(4단계)은 트랜잭션 밖이다. 추가가 `Conflict`(UNIQUE 경합)면 1단계부터 최대 3회 다시 읽는다 |
-| outbound 포트 | persistence(원장 조회 · 추가, 아래), message(승인 이벤트 발행, ack 대기) |
+| outbound 포트 | persistence(원장 조회 · 추가, 아래), message(승인 이벤트 발행, ack 대기, 아래) |
 | 예외 | `FakePgErrorCode` · `FakePgExceptions.kt`(`shared/domain/exception`): `INVALID_PAYMENT_REQUEST` → `ValidationException`(400), `IDEMPOTENCY_KEY_MISMATCH` → `UnprocessableException`(422), `PG_UNAVAILABLE` → `UnavailableException`(503) |
 
 - **요청 입력 검증은 domain이 `InvalidPaymentRequestException`(400)을 직접 던진다** (ADR-0019). 대상은 `PaymentRequestModel`의 값 검증(`amount > 0` · `mcc` · `country` · 빈 문자열)과 미래 `simulatedApprovedAt`(`ApprovalTime`)이다. 원장 상태 불변식(`PaymentLedgerStateModel.of`의 키 하나 · `AUTHORIZED` 없는 `PUBLISHED`)은 버그이므로 `require` · `check`로 두고 500이 된다.
@@ -499,6 +499,24 @@ traffic-bot 쪽 클라이언트는 ADR-0013 "구현 스택"대로 `@HttpExchange
 - `ON CONFLICT DO NOTHING`은 트랜잭션을 aborted로 만들지 않는다. 그래서 `Conflict` 뒤에도 `write { }`가 정상으로 커밋된다. `PaymentLedgerTableTest`에서 세 제약이 모두 `Conflict`가 되는지, `Conflict` 뒤 커밋과 다음 트랜잭션이 정상인지, CHECK 위반은 예외인지를 본다.
 - `Conflict`는 kernel `ConflictException`(409)과 다르다. 밖으로 나가는 응답이 아니라 핸들러 안의 재조회 신호다.
 - 기각: 어댑터가 `write { }` 안에서 UNIQUE 위반 예외를 잡아 `ConstraintViolations.nameOf`로 판별하는 안. 위반 뒤 트랜잭션이 aborted가 되어 커밋에서 r2dbc-postgresql이 `PostgresqlRollbackException`을 던지고, 그 예외에는 제약 이름이 없어 재조회 신호로 알아볼 수 없다(실제 PostgreSQL로 확인). savepoint로 추가를 감싸는 안(어댑터가 트랜잭션을 여는 셈이다). 어댑터가 예외를 던지고 핸들러가 `write` 밖에서 판별하는 안(포트가 sealed 결과를 돌려줄 수 없다, code-convention §3.1).
+
+**승인 이벤트 message 포트**
+
+| 포트 | 메서드 | 내용 |
+|---|---|---|
+| `PaymentMessagePort` (`PaymentMessagePorts.kt`) | `publishTransactionAuthorized(TransactionAuthorizedV1): Unit` | `payment.transaction.authorized.v1` 발행, ack 대기. 실패하면 `PgUnavailableException`(503) |
+
+| 누가 | 하는 일 |
+|---|---|
+| 핸들러 | 페이로드를 만든다. `txnId` · `userId` · 금액 · 통화 · `approvedAt`은 원장 `AUTHORIZED` 기록에서, `merchantId` · `mcc` · `channel` · `country` · `cardMasked`는 이번 요청에서 채운다 (§6.1 재발행 규칙) |
+| 어댑터 | envelope(`eventId` 새 UUIDv7, `occurredAt = payload.approvedAt`, `producer = "fake-pg"`), `ContractJson` 직렬화, key = `userId`, 레코드 timestamp 미지정, `send()` ack 대기 |
+
+- **페이로드 조립은 핸들러가 한다.** "어느 필드를 원장에서, 어느 필드를 요청에서 채우는가"가 §6.1 규칙이라 핸들러 테스트(발행 대역)로 확인해야 한다. 어댑터는 전송만 한다. 기각: 포트가 `PaymentLedgerEntryModel` · `PaymentRequestModel`을 받고 어댑터가 매핑하는 안(그 규칙이 어댑터로 내려가 핸들러 테스트에서 보이지 않는다).
+- **발행 실패는 예외다.** 어댑터는 Kafka 전송 실패(`KafkaException`, ack 타임아웃, `max.block.ms` 메타데이터 대기 실패)만 잡아 `PgUnavailableException`으로 바꾼다. 직렬화 실패는 버그라 잡지 않는다(500). `CancellationException`은 다시 던진다. 핸들러는 잡지 않는다. 예외가 올라가면 `PUBLISHED`를 추가하지 않으므로 `AUTHORIZED`만 남고, 재시도가 §6.1 3단계에서 그 기록을 재사용한다. 기각: `Published` / `Failed` sealed 결과(`Conflict`와 달리 핸들러가 이어 갈 갈래가 없고 503으로 끝난다, naming §2.3 `publish<Event>` → `Unit`).
+- **`eventId`는 발행 시도마다 새로 만든다.** 같은 `txnId`가 두 번 나갈 수 있다(브로커에는 들어갔는데 ack 타임아웃, `PUBLISHED` 추가 전 종료). 소비자는 `txnId`로 중복을 판별한다(F001 `processed`, 결정적 `alertId`). 기각: 원장에 `event_id` 컬럼 추가(V2 마이그레이션이 필요하고 얻는 것이 없다), `txnId`로 만든 UUIDv5(naming §10 UUIDv7 규칙과 어긋난다).
+- `eventId` 생성기는 `libs/shared`의 UUIDv7 생성기(`Clock` · `Random` 주입, 라이브러리 없음)이고 어댑터가 쓴다. 시각은 발행 시점의 벽시계다(`approvedAt` 아님).
+- 기동 시 `RequiredTopics(mapOf(FdsTopics.TRANSACTION_AUTHORIZED_V1 to 12))`로 파티션 수를 검증한다 (`infra/kafka/create-topics.sh`).
+- 어댑터 테스트는 고정 `Clock` · `Random`으로 만든 발행 JSON을 contracts 스냅샷 `payment.transaction.authorized.v1.json`과 비교한다.
 
 ### 8.2 traffic-bot
 

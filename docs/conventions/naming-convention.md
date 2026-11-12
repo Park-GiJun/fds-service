@@ -235,7 +235,7 @@ FDS에서 이름이 붙는 모든 것(코드, DB, 토픽, Redis 키, API, 설정
 | `userId` | traffic-bot | `u_<6자리 숫자>` (`u_000123`). (2026-10-30) 시나리오 실행은 `u_<runKey>_<6자리 숫자>` (`u_3f9a1c2e_000123`). `runKey` = runId 끝 8자, 소문자 16진수 (SIM001 §5.6) |
 | `merchantId` | traffic-bot | `m_<4자리 숫자>` |
 | `txnId` | fake-pg | `pg_<ULID>` |
-| `eventId` | 각 발행자 | UUIDv7 (시간 정렬) |
+| `eventId` | 각 발행자 | UUIDv7 (시간 정렬). 발행 시도마다 새로 만든다. 같은 사실의 재발행도 새 `eventId`이고, 중복 판별은 업무 키(`txnId` 등)로 한다 (SIM001 §8.1). 생성기는 `libs/shared` (`Clock` · `Random` 주입) |
 | `alertId` | detection-service | **UUIDv5**(namespace 고정, `"<txnId>:<ruleSetVersion>"`) — 결정적 |
 | `caseId` | alert-service | UUIDv7 |
 | `runId` | traffic-bot | UUIDv7 |

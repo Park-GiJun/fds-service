@@ -117,7 +117,7 @@ DB 접근은 **Exposed DSL 하나**로 한다. 리포지토리 인터페이스, 
 | 모듈 | 담는 것 | 담지 않는 것 |
 |---|---|---|
 | `libs/kernel` | **순수 Kotlin**: sealed `DomainException` 카테고리와 `ErrorCode`. domain 패키지가 의존해도 되는 유일한 공유 모듈(contracts 제외) | 어떤 라이브러리 의존도 (Spring·Exposed·Kafka·Jackson 전부 금지) |
-| `libs/shared` | 기술 공통: `TransactionPort`, Exposed 헬퍼, `ConstraintViolations`, `GlobalExceptionHandler`, 공통 Kafka 기반(에러 핸들러, DLT, 토픽 검증), testFixtures `TestDatabase`. Spring 기능은 자동 설정으로 붙는다 | 도메인 지식 일체. domain 패키지는 shared 에 의존하지 않는다 |
+| `libs/shared` | 기술 공통: `TransactionPort`, Exposed 헬퍼, `ConstraintViolations`, `GlobalExceptionHandler`, 공통 Kafka 기반(에러 핸들러, DLT, 토픽 검증), envelope `eventId`용 UUIDv7 생성기(`Clock` · `Random` 주입), testFixtures `TestDatabase`. Spring 기능은 자동 설정으로 붙는다 | 도메인 지식 일체. domain 패키지는 shared 에 의존하지 않는다 |
 | `libs/contracts` | 서비스 간 **약속**: `FdsTopics`, envelope, 페이로드, 여러 서비스가 같은 뜻으로 쓰는 값(`UserId`, `TxnId`, `Money`), JSON 매퍼 설정 `ContractJson` (Jackson 의존은 허용) | Spring·R2DBC·Kafka 의존성, 한 서비스 안에서만 쓰는 값 |
 
 무언가를 넣고 싶어지면 **"두 서비스 사이의 약속인가, 한 서비스의 사정인가"** 를 먼저 따진다.
